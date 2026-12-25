@@ -1,16 +1,13 @@
 {
   "date": "2026-10-16",
-  "headline": "Full Manual Analysis Required",
-  "executive_summary": "AI Generation Failed after exhausting all models. Processed 354579 domains.",
-  "strategic_assessment": "Automated analysis unavailable. Review stats manually.",
-  "operational_intelligence": "N/A",
-  "registrar_risk_outlook": "N/A",
+  "correction": true,
+  "headline": "Data correction: the 16 October 2026 figures have been recalculated",
+  "executive_summary": "A review in December 2026 found that much of what this page reported was wrong. The same dataset has been recalculated. It covers 354,530 domains, of which 96,106 were live. Fingerprint matches fall from 22,516 to 7,068, and domains exported as malicious fall from 357,502 to 13. No new data has been collected since 16 October.",
+  "operational_intelligence": "- **Blocklist hits:** 75,865 Spamhaus listings were removed. Most were error replies counted as listings, and the rest could not be told apart.\n- **Lookalike domains:** the rule matched every generated name. It now also needs working mail, a redirect, or a threat-feed hit.\n- **Proxy networks:** 1,256 domains were attributed to both IPIDEA and Doppelganger because their address looked like a VPN. All of those matches were removed.\n- **Sanctions and offshore matches:** matches against people's names were removed.\n- **AI labels:** \"phishing\" and \"C2\" labels are now shown as unverified guesses.",
   "key_risks": [
-    "AI Unavailable",
-    "Quota Exceeded"
+    "Domains change hands quickly, and this data is from 16 October 2026. Check anything here before acting on it.",
+    "If you imported an earlier STIX export, remove it: it labelled ordinary services, including docs.google.com, as malicious."
   ],
-  "action_items": [
-    "Check API Keys",
-    "Check Billing"
-  ]
+  "action_items": [],
+  "summary": "A review in December 2026 found that much of what this page reported was wrong. The same dataset has been recalculated. It covers 354,530 domains, of which 96,106 were live. Fingerprint matches fall from 22,516 to 7,068, and domains exported as malicious fall from 357,502 to 13. No new data has been collected since 16 October."
 }
