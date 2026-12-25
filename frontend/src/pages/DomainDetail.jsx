@@ -274,7 +274,7 @@ export default function DomainDetail() {
       {showAI && (
         <Section title="AI Classification" icon={<Brain className="h-3.5 w-3.5 text-purple-400/50" />} accentColor="rgba(168,85,247,0.12)">
           <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-3">
-            <Field label="Category" value={d.ai_category} /><Field label="AI Confidence" value={d.ai_confidence_score} />
+            <Field label="AI guess (unverified)" value={d.ai_category} /><Field label="AI Confidence" value={d.ai_confidence_score} />
             <Field label="DNSTwist Match" value={d.dnstwist_match} /><Field label="Fuzzer" value={d.dnstwist_fuzzer} />
             <Field label="Target" value={d.dnstwist_target} mono /><Field label="Redirects to Brand" value={d.redirects_to_brand} />
             <Field label="Similarity Score" value={d.similarity_score} />

@@ -50,12 +50,25 @@ class TestExtractOrgFromVcard:
         ])
         assert _extract_org_from_vcard(vcard) == "ACME Inc."
 
-    def test_fn_only_no_org(self):
-        """When there is no org property, fall back to fn."""
+    def test_person_name_is_never_returned(self):
+        """fn alone is usually a private person, and this value is published."""
         vcard = _make_vcard([
             ["fn", {}, "text", "Jane Registrant"],
         ])
-        assert _extract_org_from_vcard(vcard) == "Jane Registrant"
+        assert _extract_org_from_vcard(vcard) == ""
+
+    def test_fn_used_when_it_names_an_organisation(self):
+        vcard = _make_vcard([["fn", {}, "text", "Example Hosting GmbH"]])
+        assert _extract_org_from_vcard(vcard) == "Example Hosting GmbH"
+
+    def test_fn_used_when_card_kind_is_org(self):
+        vcard = _make_vcard([["kind", {}, "text", "org"], ["fn", {}, "text", "Mozilla"]])
+        assert _extract_org_from_vcard(vcard) == "Mozilla"
+
+    def test_individual_kind_wins_over_org_like_name(self):
+        vcard = _make_vcard([["kind", {}, "text", "individual"],
+                             ["fn", {}, "text", "Pat Bank"]])
+        assert _extract_org_from_vcard(vcard) == ""
 
     def test_org_preferred_over_fn(self):
         """org should be returned even when fn comes first."""
@@ -75,9 +88,9 @@ class TestExtractOrgFromVcard:
     def test_empty_org_falls_back_to_fn(self):
         vcard = _make_vcard([
             ["org", {}, "text", "   "],
-            ["fn", {}, "text", "Fallback Name"],
+            ["fn", {}, "text", "Fallback Ltd"],
         ])
-        assert _extract_org_from_vcard(vcard) == "Fallback Name"
+        assert _extract_org_from_vcard(vcard) == "Fallback Ltd"
 
     def test_no_useful_properties(self):
         vcard = _make_vcard([
@@ -95,17 +108,17 @@ class TestExtractOrgFromVcard:
         """Properties with fewer than 4 elements should be skipped."""
         vcard = _make_vcard([
             ["org", {}],           # too short
-            ["fn", {}, "text", "Good"],
+            ["fn", {}, "text", "Good Inc"],
         ])
-        assert _extract_org_from_vcard(vcard) == "Good"
+        assert _extract_org_from_vcard(vcard) == "Good Inc"
 
     def test_org_empty_list_value(self):
         """org value is an empty list -- should be skipped."""
         vcard = _make_vcard([
             ["org", {}, "text", []],
-            ["fn", {}, "text", "Fallback"],
+            ["fn", {}, "text", "Fallback Corp"],
         ])
-        assert _extract_org_from_vcard(vcard) == "Fallback"
+        assert _extract_org_from_vcard(vcard) == "Fallback Corp"
 
 
 # ---------------------------------------------------------------------------
@@ -370,7 +383,7 @@ class TestGetRdapData:
                         {
                             "roles": ["registrant"],
                             "vcardArray": _make_vcard([
-                                ["fn", {}, "text", "Nested Person"],
+                                ["fn", {}, "text", "Nested Company Ltd"],
                             ]),
                         }
                     ],
@@ -378,7 +391,7 @@ class TestGetRdapData:
             ],
         })
         result = get_rdap_data("nested.test")
-        assert result["registrant_org"] == "Nested Person"
+        assert result["registrant_org"] == "Nested Company Ltd"
 
     @patch("enrich_reputation.requests.get")
     def test_registrant_org_sanitised(self, mock_get):

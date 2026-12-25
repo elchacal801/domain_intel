@@ -19,6 +19,8 @@ import os
 from typing import Dict
 from urllib.parse import urlparse
 
+from shared.orgnames import is_placeholder
+
 logging.basicConfig(
     level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s"
 )
@@ -154,22 +156,23 @@ def check_registrant_mismatch(registrant_org: str, brand_domain: str) -> bool:
     """Check if the registrant organization does NOT match the brand.
 
     Extracts the brand name from brand_domain and checks if it appears
-    in registrant_org (case-insensitive). Empty registrant_org defaults
-    to True (unknown = suspicious).
+    in registrant_org (case-insensitive). An unknown registrant is not
+    evidence of a mismatch: RDAP redacts almost every registrant, so treating
+    "unknown" as suspicious made this True for all 16,718 dnstwist rows.
 
     Args:
         registrant_org: The WHOIS registrant organization string.
         brand_domain: The brand domain (e.g., "amazon.com").
 
     Returns:
-        True if there is a mismatch (registrant does not match brand).
+        True only if a registrant is known and does not match the brand.
     """
-    if not registrant_org or not registrant_org.strip():
-        return True  # Unknown registrant is suspicious
+    if is_placeholder(registrant_org):
+        return False
 
     brand_name = extract_brand_name(brand_domain)
     if not brand_name:
-        return True
+        return False
 
     return brand_name.lower() not in registrant_org.strip().lower()
 

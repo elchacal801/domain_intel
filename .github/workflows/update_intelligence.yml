@@ -6,9 +6,13 @@ on:
     - cron: '0 7 * * *'
   workflow_dispatch:
 
+# Least privilege by default; the jobs that push opt in to contents: write.
+permissions:
+  contents: read
+
 jobs:
   discovery:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - name: Set up Python
@@ -38,8 +42,8 @@ jobs:
         run: python scripts/hunt_kvm.py
 
       - name: Run CT Discovery
-        env:
-          CENSYS_API_KEY: ${{ secrets.CENSYS_API_KEY }}
+        # crt.sh is often down. Show the failure, but do not stop the pipeline.
+        continue-on-error: true
         run: python scripts/discover_ct.py
 
       - name: MX Pivot Discovery (pickelhost/eye-mail actor)
@@ -65,7 +69,7 @@ jobs:
 
   setup:
     needs: discovery
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
@@ -120,7 +124,7 @@ jobs:
 
   process_shard:
     needs: setup
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     strategy:
       matrix:
         shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
@@ -177,7 +181,7 @@ jobs:
 
   finalize:
     needs: process_shard
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: write
       
@@ -364,8 +368,12 @@ jobs:
       - name: PhishTank & URLhaus Feed Matching
         timeout-minutes: 30
         continue-on-error: true
+        env:
+          ABUSECH_AUTH_KEY: ${{ secrets.ABUSECH_AUTH_KEY }}
         run: |
-          python scripts/enrich_phishtank.py --input data/dea_domains.csv \
+          # Every collected domain, not just the disposable-mail list: phishing
+          # feeds hold websites, so typosquats are where matches are likely.
+          python scripts/enrich_phishtank.py --input data/pipeline_input.csv \
             --output data/phishtank_matches.csv
           cp data/phishtank_matches.csv docs/data/ || true
 
@@ -409,15 +417,22 @@ jobs:
         run: |
           if [ -n "$GEMINI_API_KEY" ] || [ -n "$OPENAI_API_KEY" ] || [ -n "$ANTHROPIC_API_KEY" ]; then
             # Analysis (Limit strictly to fit in 40m)
-            python scripts/ai_typosquat.py --limit 2000 --batch-size 100 --input data/triage_candidates.csv
-            python scripts/ai_classify_web.py --limit 2000 --batch-size 50 --input data/dea_domains_probed.csv
+            # Each script exits non-zero when no model answered. Let the others
+            # still run, then fail the step so the outage shows in the run.
+            AI_FAILED=0
+            python scripts/ai_typosquat.py --limit 2000 --batch-size 100 --input data/triage_candidates.csv || AI_FAILED=1
+            python scripts/ai_classify_web.py --limit 2000 --batch-size 50 --input data/dea_domains_probed.csv || AI_FAILED=1
             # Briefing runs last to capture Shodan/Infrastructure stats
-            python scripts/ai_briefing.py
+            python scripts/ai_briefing.py || AI_FAILED=1
           fi
           # Sync artifacts
           cp data/daily_briefing.json docs/data/ || true
           cp data/ai_typosquats.csv docs/data/ || true
           cp data/ai_classifications.csv docs/data/ || true
+          if [ "${AI_FAILED:-0}" != "0" ]; then
+            echo "::error::AI analysis failed; the last good results were kept."
+            exit 1
+          fi
 
       # Moved after the in-place enrichments. enrich_proxy_check.py writes
       # proxy_detected/proxy_type/proxy_provider/proxy_risk straight back into
@@ -461,6 +476,8 @@ jobs:
         run: |
           cd frontend
           npm ci
+          # Bundle names change with every build; old ones would pile up.
+          rm -rf ../docs/assets
           npm run build
 
       - name: Commit and Push changes
@@ -470,6 +487,9 @@ jobs:
           
           mkdir -p docs/data
           touch docs/.nojekyll
+
+          # Must run before anything is copied or committed: this repo is public.
+          python scripts/redact_published.py
 
           # Publish CSVs to docs/, excluding the master probed dataset. Nothing
           # reads it there: the dashboard consumes the JSON shards produced by
@@ -494,9 +514,13 @@ jobs:
           cp data/openclaw_stix.json docs/data/
           cp data/openclaw_sigma.yml docs/data/
           cp data/fingerprint_matches.csv docs/data/ || true
-          # Compress fingerprint_matches.json if over 100MB (GitHub file size limit)
-          if [ -f docs/data/fingerprint_matches.json ]; then
-            gzip -f docs/data/fingerprint_matches.json
+          # The dashboard fetches the plain file, so it must stay. Fail loudly if
+          # it nears GitHub's 100 MB limit rather than silently emptying the page.
+          rm -f docs/data/fingerprint_matches.json.gz
+          FP_SIZE=$(stat -c %s docs/data/fingerprint_matches.json)
+          if [ "$FP_SIZE" -gt 95000000 ]; then
+            echo "::error::fingerprint_matches.json is $FP_SIZE bytes; a fingerprint is matching too much."
+            exit 1
           fi
           # Remove stale monolithic domains.json (now sharded by build_frontend_data.py)
           rm -f docs/data/domains.json

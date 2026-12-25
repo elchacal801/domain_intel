@@ -32,6 +32,8 @@ providers:
     mx_patterns:
       - "aspmx.l.google.com"
       - "alt*.aspmx.l.google.com"
+      - "*aspmx*.google*.com"
+      - "smtp.google.com"
       - "*.googlemail.com"
 
   microsoft_365:
@@ -117,6 +119,93 @@ providers:
     category: "dns"
     ns_patterns:
       - "ns*.digitalocean.com"
+
+  # Mailbox, forwarding and filtering services with many unrelated customers.
+  # Sharing one of these says nothing about a common operator.
+  tuta:
+    label: "Tuta"
+    category: "email"
+    mx_patterns: ["*.tutanota.de", "*.tutanota.com", "*.tuta.com"]
+  netease:
+    label: "NetEase Mail"
+    category: "email"
+    mx_patterns: ["*.163.com", "*.126.com", "*.netease.com", "*.yeah.net"]
+  tencent_mail:
+    label: "Tencent Mail"
+    category: "email"
+    mx_patterns: ["mx*.qq.com"]
+  yandex_mail:
+    label: "Yandex Mail"
+    category: "email"
+    mx_patterns: ["mx.yandex.*"]
+  mail_ru:
+    label: "Mail.ru"
+    category: "email"
+    mx_patterns: ["*.mail.ru"]
+  mail_com:
+    label: "mail.com / GMX / IONOS"
+    category: "email"
+    mx_patterns: ["*.mail.com", "*.gmx.net", "*.ionos.*", "*.kundenserver.de"]
+  icloud:
+    label: "iCloud Mail"
+    category: "email"
+    mx_patterns: ["*.mail.icloud.com"]
+  simplelogin:
+    label: "SimpleLogin"
+    category: "email"
+    mx_patterns: ["mx*.simplelogin.co"]
+  addy_io:
+    label: "addy.io"
+    category: "email"
+    mx_patterns: ["*.anonaddy.me", "*.addy.io"]
+  namecheap_email:
+    label: "Namecheap Email"
+    category: "email"
+    mx_patterns: ["*.registrar-servers.com", "*.privateemail.com", "*.jellyfish.systems"]
+  amazon_ses:
+    label: "Amazon SES"
+    category: "email"
+    mx_patterns: ["inbound-smtp.*.amazonaws.com"]
+  godaddy_email:
+    label: "GoDaddy Email"
+    category: "email"
+    mx_patterns: ["*.secureserver.net"]
+  hosting_email:
+    label: "Hosting provider email"
+    category: "email"
+    mx_patterns:
+      - "*.hostinger.com"
+      - "*.titan.email"
+      - "*.timeweb.ru"
+      - "*.beget.com"
+      - "*.mail.ovh.net"
+      - "*.mail.gandi.net"
+      - "*.stackmail.com"
+      - "*.mail2world.com"
+      - "*.hostedemail.com"
+      - "*.mailgun.org"
+      - "*.mailspamprotection.com"
+      - "*.namebrightmail.com"
+  proofpoint:
+    label: "Proofpoint"
+    category: "email"
+    mx_patterns: ["*.pphosted.com", "*.ppe-hosted.com"]
+
+  # Domain parking: thousands of unrelated owners behind the same few hosts.
+  above_parking:
+    label: "Above.com / Trellian parking"
+    category: "parking"
+    mx_patterns: ["park-mx.above.com"]
+    asn_list: ["133618"]
+  sedo_parking:
+    label: "Sedo parking"
+    category: "parking"
+    mx_patterns: ["*.sedoparking.com"]
+    asn_list: ["47846"]
+  teaminternet_parking:
+    label: "Team Internet parking"
+    category: "parking"
+    asn_list: ["206834", "61969"]
 
   # Web Hosting / CDN Providers
   cloudflare_cdn:

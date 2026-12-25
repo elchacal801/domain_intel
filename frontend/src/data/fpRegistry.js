@@ -52,6 +52,28 @@ export const fpRegistry = {
         "flame_tp_ids": [
             "TP-0012"
         ]
+    },
+    "FP-0008": {
+        "name": "pickelhost/eye-mail ULA SPF Phishing Platform",
+        "description": "Domains using any of 18+ confirmed actor-operated disposable email services as MX, typically with ULA IPv6 SPF records (fd00::/8 range). This fingerprint identifies a large-scale phishing-as-a-service operation with 40+ mail server IPs, 200K+ estimated domains, targeting US military, defense contractors, financial services, insurance companies, and tech brands. Connected to the Okta-reported vishing campaign (Jan 2026). Investigation origin: FS-ISAC (mysecurepasskey.com, Apr 2026).",
+        "flame_tp_ids": [
+            "TP-0001"
+        ]
+    },
+    "FP-0009": {
+        "name": "IPIDEA Residential Proxy Network Infrastructure",
+        "description": "Domains associated with the IPIDEA residential proxy network, the world's largest at ~9M compromised devices. Disrupted by Google GTIG in January 2026. 550+ threat groups including DPRK, China, Iran, and Russia observed using IPIDEA exit nodes. Brands include 360 Proxy, 922 Proxy, ABC Proxy, Cherry Proxy, IP2World, Luna Proxy, PIA S5 Proxy, PyProxy, and others. SDKs (Packet SDK, Hex SDK, Castar SDK, Earn SDK) are distributed via Android apps and Windows binaries to recruit residential exit nodes. Source: Google GTIG (Jan 2026), SecurityScorecard Operation Phantom Circuit.",
+        "flame_tp_ids": []
+    },
+    "FP-0010": {
+        "name": "Doppelganger / KadNap Residential Proxy Infrastructure",
+        "description": "Domains associated with the Doppelganger criminal residential-proxy service (doppelganger.shop) \u2014 the customer-facing storefront for the KadNap botnet (~14K compromised Asus/edge devices; Spur shows ~26.5K total active proxy IPs, peaking ~42K in Apr 2026). Doppelganger is assessed (Lumen Black Lotus Labs, Spur) to be a rebrand of the defunct Faceless service, historically powered by TheMoon malware and run by the Russian-speaking actor \"MrMurza\" (iSocks 2014 -> Faceless 2016). SOCKS, no-log, crypto-only, buy-individual-IP web portal; launched ~May/June 2025. NOTE: KadNap C2 discovery is BitTorrent-DHT / IP based, NOT domain based. This fingerprint targets the STOREFRONT + operator domain surface only. C2/node tracking is IP/ASN/Shodan/DHT \u2014 see data/kadnap_doppelganger_infra.txt and the hunt package. Source: Lumen \"Silence of the hops: the KadNap botnet\" (Mar 2026); Spur DOPPELGANGER_PROXY tag; Krebs \"Giving a Face to ... Faceless\" (Apr 2023).",
+        "flame_tp_ids": []
+    },
+    "FP-0011": {
+        "name": "IP-KVM / Remote-Management Exposure",
+        "description": "Infrastructure exposing IP-KVM hardware or remote-management (RMM) services to the public internet. 2026 reporting on DPRK IT-worker operations describes laptop farms built on IP-KVM devices -- PiKVM, TinyPilot, JetKVM -- with RMM tooling (AnyDesk, TeamViewer, RustDesk, Chrome Remote Desktop, GoTo/LogMeIn) as the fallback layer where KVM hardware is unavailable. Those connections are reported to originate predominantly from Astrill VPN addresses, a population this pipeline already resolves.\nMITRE ATT&CK covers the technique as T1219.003 (Remote Access Hardware); detection strategy DET0159 targets TinyPilot and PiKVM specifically, but is host-based (USB enumeration, EDID announcements, mount paths) and therefore unavailable to an external pipeline. This fingerprint is the complementary network-side view.\nPopulated by scripts/enrich_rmm_exposure.py. Signatures (HTTP titles and favicon hashes) come from runZero, \"Out-of-Band, Part 1: the new gen of IP KVMs & how to find them\"; ports are vendor defaults.\nSCOPING NOTE: an IP-KVM on the public internet is unusual and worth a look; RDP and VNC are ubiquitous and are scored far lower on purpose. A hit inside a large shared-hosting ASN is a lead, not an attribution -- the ASN's other customers are unrelated.",
+        "flame_tp_ids": []
     }
 };
 
@@ -86,5 +108,4 @@ export const kpiTooltips = {
     matched_domains: 'Domains matching at least one infrastructure fingerprint pattern',
     unique_fingerprints: 'Number of distinct fingerprint patterns that matched at least one domain',
     total_clusters: 'Infrastructure clusters where ≥3 domains share MX, IP, or registrar+NS',
-    entity_linked_clusters: 'Private infrastructure clusters where domains have sanctions, leak database, or legal entity screening hits',
 };

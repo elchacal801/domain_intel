@@ -13,7 +13,7 @@
   <img src="https://img.shields.io/badge/Node.js-22+-339933?logo=node.js&logoColor=white" alt="Node.js 22+" />
   <img src="https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black" alt="React 19" />
   <img src="https://img.shields.io/badge/STIX-2.1-005B94" alt="STIX 2.1" />
-  <img src="https://img.shields.io/badge/Updates-Daily_(Automated)-blue" alt="Daily Updates" />
+  <img src="https://img.shields.io/badge/Updates-Paused_since_2026--10--16-orange" alt="Updates paused since 2026-10-16" />
 </p>
 
 <p align="center">
@@ -48,7 +48,7 @@
 | Category | Capability |
 |---|---|
 | **Automated Pipeline** | Daily GitHub Actions workflow with 10-shard parallel processing, artifact passing, and auto-commit to GitHub Pages |
-| **AI-Powered Analysis** | Multi-model LLM chain (Claude Sonnet 4.5 / Gemini 3 Pro / GPT-4o) with automatic fallback, SQLite caching, and cost tracking |
+| **AI-Powered Analysis** | Multi-model LLM chain (Claude, Gemini, GPT) with automatic fallback, SQLite caching, and cost tracking. Labels are unverified guesses from page metadata |
 | **Infrastructure Clustering** | Groups domains by shared MX hosts, MX IPs, web hosting IPs, and registrar+NS — with confidence scoring that penalizes known shared providers |
 | **Fingerprint Detection** | 11 YAML-driven fingerprint rules with confidence modifiers, entity screening boosts, and FLAME threat-path mapping |
 | **FLAME Integration** | Maps clusters to [FLAME](https://github.com/elchacal801/flame-fraud) fraud threat paths with evidence package generation |
@@ -56,13 +56,15 @@
 | **Shadow AI Scanner** | Detects exposed OpenClaw/Moltbot/Gateway AI agents on port 18789 via Shodan with STIX + Sigma rule export |
 | **Remote Access Detection** | Finds internet-exposed IP-KVM hardware (PiKVM, TinyPilot, JetKVM, NanoKVM, GLKVM) and RMM tooling (RustDesk, AnyDesk, TeamViewer, ScreenConnect, MeshCentral) — the laptop-farm pattern behind DPRK IT-worker operations, mapped to MITRE T1219.003 |
 | **Investigation Dashboard** | React 19 + Vite 7 + Tailwind CSS 4 frontend with Sigma.js graph visualization, TanStack Table, and fuzzy search |
-| **Proactive Discovery** | SEADS ad scanning, dnstwist permutation generation, Certificate Transparency log streaming, and Shodan campaign hunts |
-| **Entity Screening** | Cross-references domains against GLEIF (corporate registry), OpenSanctions (PEPs/sanctions), and ICIJ OffshoreLeaks |
+| **Proactive Discovery** | SEADS ad scanning, dnstwist permutation generation, Certificate Transparency search (crt.sh), and Shodan campaign hunts |
+| **Entity Screening** | Cross-references registrant **organisations** against GLEIF, OpenSanctions, and ICIJ OffshoreLeaks. People's names are never screened or published |
 | **Threat Feed Matching** | Checks domains against PhishTank, URLhaus, VirusTotal, and AlienVault OTX |
 | **Visual Forensics** | Headless browser screenshots with perceptual hashing (pHash) to cluster identical phishing kits |
 
-> [!NOTE]
-> This repository **updates itself automatically** every day via GitHub Actions. The data in `data/` is always current.
+> [!IMPORTANT]
+> **Updates are paused.** The data was collected on 2026-10-16. In December 2026 it was
+> recalculated after a review found that most blocklist hits, lookalike matches and "malicious"
+> STIX indicators were false. If you imported an earlier STIX bundle, remove it.
 
 ---
 
@@ -292,14 +294,14 @@ Create a `.env` file in the project root. All keys are optional — the pipeline
 
 | Variable | Provider | Required For | Free Tier |
 |---|---|---|---|
-| `OPENAI_API_KEY` | OpenAI | AI analysis (GPT-4o fallback) | Pay-per-use |
+| `OPENAI_API_KEY` | OpenAI | AI analysis (GPT fallback) | Pay-per-use |
 | `GEMINI_API_KEY` | Google | AI analysis (Gemini secondary) | Yes |
 | `ANTHROPIC_API_KEY` | Anthropic | AI analysis (Claude primary) | Pay-per-use |
 | `SHODAN_API_KEY` | Shodan | Port/service enrichment, campaign hunts, OpenClaw scanning | Yes (limited) |
 | `VT_API_KEY` | VirusTotal | Malware/phishing reputation | Yes (4 req/min) |
 | `WHOXY_API_KEY` | Whoxy | Reverse Whois pivoting | Pay-per-use |
 | `ALIENVAULT_OTX_API_KEY` | AlienVault | OTX passive DNS pivoting | Yes |
-| `CENSYS_API_KEY` | Censys | Certificate Transparency discovery | Yes (limited) |
+| `ABUSECH_AUTH_KEY` | abuse.ch | URLhaus malware feed (keyless access ended 2026-10-21) | Yes |
 
 ```env
 # .env (example)
@@ -383,7 +385,7 @@ Multiple discovery mechanisms cast a wide net to find suspicious domains before 
 | `merge_lists_v3b.py` | Open-source aggregation | Merges public DEA/abuse lists, StopForumSpam data, and prior discoveries |
 | `run_seads.py` | SEADS ad scanning | Searches search engines for malicious ads targeting keywords in `config/seads_keywords.txt` |
 | `generate_permutations.py` | dnstwist | Generates typosquat permutations for high-value targets in `config/targets.txt` |
-| `discover_ct.py` | Certificate Transparency | Streams CT logs via Censys for certificates matching target patterns |
+| `discover_ct.py` | Certificate Transparency | Searches crt.sh for certificates matching target patterns |
 | `hunt_campaign.py` | Shodan campaign hunt | Proactively hunts for specific campaign infrastructure fingerprints |
 
 ### 2. Triage (The Funnel)
@@ -425,29 +427,33 @@ LLM analysis runs only on triaged candidates to control costs. The model chain (
 
 | Task | Primary Model | Use |
 |---|---|---|
-| **Daily Briefing** | Claude Sonnet 4.5 | IC-style executive intelligence briefing with FLAME evidence candidates |
-| **Web Classification** | Claude Haiku 4.5 | Classifies web page intent: phishing, legitimate, parked, C2, error |
-| **Typosquat Detection** | Claude Haiku 4.5 | Detects semantic typosquatting beyond edit-distance heuristics |
+| **Daily Briefing** | `claude-sonnet-5-6` | Short summary of what the day's figures show and do not show |
+| **Web Classification** | `claude-haiku-5-5` | Guesses page intent from its title and headers (not its content) |
+| **Typosquat Detection** | `claude-haiku-5-5` | Suggests which brand a name may imitate |
 
 All responses are cached in SQLite (`data/.llm_cache/`) with 7-day TTL. Per-call costs are logged to `data/llm_cost_log.csv`.
+
+If every model fails, the step fails and the previous output is kept. No placeholder is published.
 
 ### 6. Detection & Scoring
 
 #### Fingerprint Matching (`match_fingerprints.py`)
 
-Nine YAML-defined fingerprint rules in `config/fingerprints/` match domains against known abuse infrastructure patterns:
+Eleven YAML-defined fingerprint rules in `config/fingerprints/` match domains against known abuse infrastructure patterns:
 
 | ID | Name | Key Indicators |
 |---|---|---|
 | FP-0001 | OVH cPanel DEA Infrastructure | ASN 16276 + cprapid.com NS + temp-mail-pro.com MX |
 | FP-0002 | Alibaba App Sideloading Infrastructure | Alibaba ASN + sideloading patterns |
 | FP-0003 | Crypto/Finance Fraud Co-hosting | Shared hosting with crypto/finance scam indicators |
-| FP-0004 | Gname Registrar + Cloudflare China Hosting | Gname registrar + Cloudflare China infrastructure |
-| FP-0005 | GoDaddy Bulk Registration Pattern | Bulk GoDaddy registrations with common abuse signals |
+| FP-0004 | Gname Registrar + Cloudflare China Hosting | Gname registrar + Cloudflare NS + Chinese hosting |
+| FP-0005 | GoDaddy Bulk Registration Pattern | GoDaddy registrar + a `bulk` risk tag (no script sets it yet, so this never matches) |
 | FP-0006 | Coordinated Shell Domain Network (MX Clustering) | Shared MX cluster patterns indicating coordinated registration |
-| FP-0007 | Typosquat Evasion Infrastructure | Infrastructure patterns used to evade typosquatting detection |
+| FP-0007 | Typosquat Evasion Infrastructure | Name on the dnstwist list **and** working mail, a redirect to the brand, a known unrelated registrant, or a threat-feed hit. Brand-owned names are excluded |
 | FP-0008 | Pickelhost/Eye-Mail ULA SPF Phishing Platform | 18+ actor-operated DEA services as MX + ULA IPv6 SPF records |
-| FP-0009 | IPIDEA Residential Proxy Network Infrastructure | C2/SDK domains for ~9M-device residential proxy network (disrupted by Google GTIG Jan 2026) |
+| FP-0009 | IPIDEA Residential Proxy Network Infrastructure | Domains on the published IPIDEA list, or using its brand and SDK names |
+| FP-0010 | Doppelganger / KadNap Residential Proxy Infrastructure | The Doppelganger storefront domain |
+| FP-0011 | Remote Access Exposure | IP-KVM or remote-management service exposed on the hosting address |
 
 Each fingerprint has a `confidence_base` score modified by entity screening results (GLEIF, OpenSanctions, ICIJ, VirusTotal, PhishTank, SecurityTrails history), producing a final confidence score per domain.
 
@@ -477,15 +483,15 @@ Central configuration for AI model chains, API budgets, rate limits, and file pa
 ai:
   briefing:
     model_chain:
-      - "anthropic/claude-sonnet-4-5-20250929"   # Primary
-      - "gemini/gemini-3-pro-preview"             # Secondary
-      - "gpt-4o"                                   # Tertiary
-      - "gemini/gemini-flash-latest"               # Emergency fallback
+      - "anthropic/claude-sonnet-5-6"      # Primary
+      - "gemini/gemini-3.1-pro-preview"    # Secondary
+      - "gpt-6-luna"                       # Tertiary
+      - "gemini/gemini-flash-latest"       # Emergency fallback
   classification:
     model_chain:
-      - "anthropic/claude-haiku-4-5-20251001"     # Cost-optimized
+      - "anthropic/claude-haiku-5-5"       # Cost-optimized
       - "gemini/gemini-flash-latest"
-      - "gpt-4o"
+      - "gpt-6-luna"
 
 shodan:
   budget_default: 20
@@ -504,7 +510,8 @@ Defines known shared infrastructure providers (email, DNS, web hosting) with MX 
 ### `config/fingerprints/*.yaml`
 
 Each YAML file defines a fingerprint rule with:
-- `indicators` — required and optional field matches (exact, contains, range)
+- `indicators` — required and optional field matches (exact, contains, regex, range)
+- `any_of` / `none_of` — at least one must match / none may match
 - `confidence_base` — starting confidence score
 - `confidence_modifiers` — adjustments from entity screening, VirusTotal, PhishTank, SecurityTrails
 - `flame_tp_ids` — mapping to FLAME threat paths
@@ -587,15 +594,15 @@ domain_intel/
 ├── config/                      # Pipeline configuration
 │   ├── defaults.yaml            # Model chains, budgets, rate limits, paths
 │   ├── shared_infrastructure.yaml # 25+ shared provider definitions
-│   ├── fingerprints/            # 9 YAML fingerprint detection rules
+│   ├── fingerprints/            # 11 YAML fingerprint detection rules
 │   ├── seads_keywords.txt       # Ad scanning keywords
 │   ├── targets.txt              # High-value targets for typosquat generation
 │   └── openclaw_targets.txt     # OpenClaw scanning targets
 │
-├── tests/                       # 37 pytest test modules
+├── tests/                       # 45 pytest test modules
 ├── data/                        # Generated intelligence outputs
 ├── docs/                        # GitHub Pages deployment (built from frontend/)
-├── .github/workflows/           # 2 GitHub Actions workflows
+├── .github/workflows/           # 3 GitHub Actions workflows
 ├── requirements.txt             # 17 Python dependencies
 ├── pytest.ini                   # pytest configuration (async mode)
 └── LICENSE                      # MIT License
@@ -644,7 +651,7 @@ pytest
 pytest tests/test_llm_client.py -v
 ```
 
-**846 tests across 44 modules**, run automatically on every push and pull
+**981 tests across 45 modules**, run automatically on every push and pull
 request by the `Tests` workflow (`.github/workflows/tests.yml`) on Python 3.11.
 
 `pytest.ini` sets `testpaths = tests`, so a bare `pytest` never collects
@@ -655,6 +662,7 @@ Key test areas:
 
 | Test Module | Coverage |
 |---|---|
+| `test_evidence_quality.py` | Published claims rest on evidence: blocklist codes, STIX verdicts, attribution, privacy |
 | `test_llm_client.py` | LLM model chain fallback, caching, JSON parsing |
 | `test_shared_infra.py` | Shared infrastructure provider detection |
 | `test_build_frontend_clusters.py` | Cluster generation and confidence scoring |
@@ -698,8 +706,8 @@ Configuration: `pytest.ini` with `asyncio_mode = auto` for async test support.
 | `fingerprint_matches.csv` | Varies | Domains matching YAML fingerprint rules |
 | `ai_classifications.csv` | Up to 2k/run | LLM web intent classifications |
 | `ai_typosquats.csv` | Up to 2k/run | LLM typosquat detections |
-| `daily_briefing.json` | 1 | Today's AI intelligence briefing |
-| `domain_intel_bundle.json` | Varies | Full STIX 2.1 bundle |
+| `daily_briefing.json` | 1 | Latest AI briefing |
+| `domain_intel_bundle.json` | Varies | STIX 2.1 bundle. "Malicious" requires a threat-feed listing or 3+ VirusTotal engines; indicators expire |
 | `openclaw_stix.json` | Varies | Shadow AI STIX bundle |
 | `openclaw_sigma.yml` | 1 | Sigma detection rule for Shadow AI |
 | `shodan_intelligence.csv` | Up to 2k | Shodan enrichment results |
@@ -792,7 +800,7 @@ Contributions are welcome. Please follow these guidelines:
 | [URLhaus](https://urlhaus.abuse.ch/) | Feed | Malware URL database |
 | [Team Cymru](https://www.team-cymru.com/) | DNS | IP → ASN mapping |
 | [RIPE Stat](https://stat.ripe.net/) | API | ASN metadata enrichment |
-| [Censys](https://censys.io/) | API | Certificate Transparency log discovery |
+| [crt.sh](https://crt.sh/) | API | Certificate Transparency search (often unavailable) |
 | [SecurityTrails](https://securitytrails.com/) | API | Historical DNS and Whois data |
 | [StopForumSpam](https://www.stopforumspam.com/) | List | Abuse domain list |
 

@@ -35,13 +35,31 @@ load_dotenv()
 logger = logging.getLogger(__name__)
 
 # Central model configuration — single source of truth
-# Updated 2026-02-21 per Anthropic API deprecation
+# Reviewed 2026-12-25: the previous chain named two models that no longer exist
+# (claude-sonnet-4-5, gemini-3-pro-preview) and one shutting down 2027-01-14
+# (gpt-4o), so every call was falling through to the last entry.
 DEFAULT_MODEL_CHAIN = [
-    "anthropic/claude-sonnet-4-5-20250929",  # Primary (pinned snapshot)
-    "gemini/gemini-3-pro-preview",           # Secondary
-    "gpt-4o",                                # Tertiary
-    "gemini/gemini-flash-latest",            # Emergency fallback
+    "anthropic/claude-sonnet-5-6",    # Primary
+    "gemini/gemini-3.1-pro-preview",  # Secondary
+    "gpt-6-luna",                     # Tertiary
+    "gemini/gemini-flash-latest",     # Emergency fallback
 ]
+
+# Current Claude models reject a non-default temperature, and forcing a tool to
+# get JSON is rejected too. The prompts already ask for JSON, so for Claude
+# neither parameter is sent. The limit leaves room for thinking plus the reply.
+ANTHROPIC_MAX_TOKENS = 16000
+
+# Errors that will not fix themselves within a run: a bad key, a retired model,
+# an empty account. Retrying these for every batch only burns the time budget.
+_PERMANENT_ERRORS = ("AuthenticationError", "NotFoundError", "PermissionDeniedError")
+_NO_CREDIT = ("credit", "insufficient_quota", "billing")
+
+
+def has_any_api_key() -> bool:
+    """True when at least one provider in the fallback chains has a key."""
+    return any(os.getenv(name) for name in
+               ("ANTHROPIC_API_KEY", "GEMINI_API_KEY", "OPENAI_API_KEY"))
 
 
 def load_model_chain(task_name: str) -> List[str]:
@@ -111,6 +129,7 @@ class LLMClient:
         self.cost_log_path = cost_log_path or self.DEFAULT_COST_LOG
         self._cache_conn: Optional[sqlite3.Connection] = None
         self._cost_log_lock = threading.Lock()
+        self._disabled: Dict[str, str] = {}  # model -> why it is out for this run
         self._init_cache()
     
     def close(self):
@@ -221,6 +240,29 @@ class LLMClient:
             return os.getenv("ANTHROPIC_API_KEY")
         return None
     
+    def _request_params(self, model: str, messages: List[Dict[str, str]],
+                        json_mode: bool, temperature: float) -> Dict[str, Any]:
+        """Build the request for one model, leaving out what it would reject."""
+        params: Dict[str, Any] = {"messages": messages}
+        if "anthropic" in model:
+            params["max_tokens"] = ANTHROPIC_MAX_TOKENS
+        else:
+            if not model.startswith("gpt-"):  # reasoning models: default only
+                params["temperature"] = temperature
+            if json_mode:
+                params["response_format"] = {"type": "json_object"}
+        api_key = self._get_api_key(model)
+        if api_key:
+            params["api_key"] = api_key
+        return params
+
+    @staticmethod
+    def _is_permanent(exc: Exception) -> bool:
+        if type(exc).__name__ in _PERMANENT_ERRORS:
+            return True
+        text = str(exc).lower()
+        return any(marker in text for marker in _NO_CREDIT)
+
     def complete(
         self,
         prompt: str,
@@ -264,29 +306,27 @@ class LLMClient:
             messages.append({"role": "system", "content": system})
         messages.append({"role": "user", "content": prompt})
 
-        kwargs: Dict[str, Any] = {
-            "messages": messages,
-            "temperature": temperature,
-        }
-        if json_mode:
-            kwargs["response_format"] = {"type": "json_object"}
-
         last_error = None
         model_used = None
 
         for model in self.models:
+            if model in self._disabled:
+                last_error = last_error or self._disabled[model]
+                continue
             try:
                 logger.info(f"Attempting completion with {model}...")
 
-                api_key = self._get_api_key(model)
-                if api_key:
-                    kwargs["api_key"] = api_key
-                elif "api_key" in kwargs:
-                    del kwargs["api_key"]
-
+                kwargs = self._request_params(model, messages, json_mode, temperature)
                 response = completion(model=model, **kwargs)
-                content = response.choices[0].message.content
+                choice = response.choices[0]
+                content = choice.message.content
                 model_used = getattr(response, 'model', model)
+
+                # A refusal or a truncated reply arrives as a normal response.
+                # Neither may be cached or treated as an answer.
+                finish = getattr(choice, "finish_reason", None)
+                if finish in ("length", "content_filter", "refusal") or not content:
+                    raise ValueError(f"no usable reply (finish_reason={finish})")
 
                 logger.info(f"Success with {model_used}")
 
@@ -311,7 +351,12 @@ class LLMClient:
 
             except Exception as e:
                 last_error = e
-                logger.warning(f"{model} failed: {e}")
+                if self._is_permanent(e):
+                    self._disabled[model] = f"{type(e).__name__}"
+                    logger.error(f"{model} is unusable and will be skipped for the "
+                                 f"rest of this run: {type(e).__name__}: {str(e)[:200]}")
+                else:
+                    logger.warning(f"{model} failed: {e}")
                 continue
 
         logger.error(f"All {len(self.models)} models failed. Last error: {last_error}")
@@ -371,8 +416,13 @@ class LLMClient:
             else:
                 cleaned = cleaned.replace("```", "")
         
+        cleaned = cleaned.strip()
+        start, end = cleaned.find("{"), cleaned.rfind("}")
+        if not cleaned.startswith(("{", "[")) and 0 <= start < end:
+            cleaned = cleaned[start:end + 1]  # drop any sentence around the object
+
         try:
-            return json.loads(cleaned.strip())
+            return json.loads(cleaned)
         except json.JSONDecodeError as e:
             logger.error(f"Failed to parse JSON from LLM response: {e}")
             logger.debug(f"Raw content: {content[:500]}")

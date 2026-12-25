@@ -17,21 +17,36 @@ export function DataProvider({ children }) {
   const [shardManifest, setShardManifest] = useState(null);
   const [infraIndex, setInfraIndex] = useState(null);
   const [history, setHistory] = useState([]);
+  const [loadErrors, setLoadErrors] = useState([]);
   const [loading, setLoading] = useState(true);
 
   const shardCacheRef = useRef(new Map());
 
   useEffect(() => {
     async function loadInitialData() {
+      // A missing file must not look like an empty result, and one failure
+      // must not discard the files that did load.
+      const failed = [];
+      const load = async (name, path) => {
+        try {
+          const res = await fetch(path);
+          if (res.ok) return await res.json();
+        } catch (err) {
+          console.error(`Failed to load ${path}:`, err);
+        }
+        failed.push(name);
+        return null;
+      };
       try {
         const [statsRes, fpRes, clustersRes, manifestRes, infraRes, histRes] = await Promise.all([
-          fetch('./data/stats.json').then(r => r.ok ? r.json() : null),
-          fetch('./data/fingerprint_matches.json').then(r => r.ok ? r.json() : null),
-          fetch('./data/clusters.json').then(r => r.ok ? r.json() : null),
-          fetch('./data/domain_shards.json').then(r => r.ok ? r.json() : null),
-          fetch('./data/infra_index.json').then(r => r.ok ? r.json() : null),
-          fetch('./data/history.json').then(r => r.ok ? r.json() : []),
+          load('stats', './data/stats.json'),
+          load('matches', './data/fingerprint_matches.json'),
+          load('clusters', './data/clusters.json'),
+          load('domains', './data/domain_shards.json'),
+          load('infrastructure', './data/infra_index.json'),
+          load('history', './history.json'),
         ]);
+        setLoadErrors(failed);
         setStats(statsRes);
         setFpMatches(fpRes || []);
         setClusters(clustersRes || { nodes: [], edges: [] });
@@ -77,7 +92,7 @@ export function DataProvider({ children }) {
   }, []);
 
   return (
-    <DataContext.Provider value={{ stats, fpMatches, clusters, shardManifest, infraIndex, history, loadDomain, loadShard, loading }}>
+    <DataContext.Provider value={{ stats, fpMatches, clusters, shardManifest, infraIndex, history, loadErrors, loadDomain, loadShard, loading }}>
       {children}
     </DataContext.Provider>
   );

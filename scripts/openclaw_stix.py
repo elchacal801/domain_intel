@@ -31,11 +31,14 @@ def generate_stix_bundle(input_csv: str, output_json: str):
 
     # 2. Indicator (The Pattern)
     indicator = Indicator(
-        name="Exposed OpenClaw Instance",
+        name="Traffic to the default OpenClaw gateway port",
+        indicator_types=["anomalous-activity"],
+        confidence=15,
         pattern="[network-traffic:dst_port = 18789]",
         pattern_type="stix",
         valid_from=datetime.now(timezone.utc),
-        description="Detects traffic to default OpenClaw gateway port."
+        description="Port 18789 is the OpenClaw default, but other software uses it too. "
+                    "Confirm the service from its HTTP response before acting."
     )
     objects.append(indicator)
 
@@ -51,7 +54,9 @@ def generate_stix_bundle(input_csv: str, output_json: str):
                 infra = Infrastructure(
                     name=f"OpenClaw Node - {ip}",
                     description=f"Exposed OpenClaw instance. Risk: {row.get('risk_level')}. Org: {row.get('org')}",
-                    infrastructure_types=["botnet", "command-and-control"],
+                    # An exposed assistant belongs to a potential victim. It was typed as
+                    # botnet / command-and-control, which would get its owner blocked.
+                    infrastructure_types=["unknown"],
                     labels=["openclaw", "shadow-ai", f"risk-{row.get('risk_level', 'low').lower()}"],
                     allow_custom=True
                 )

@@ -24,9 +24,11 @@ import csv
 import json
 import logging
 import os
+import re
 import sys
 import time
 import uuid
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set
 
@@ -64,6 +66,20 @@ _STIX_CACHE_META = _CACHE_DIR / ".stix_meta.json"
 
 CLASSIFICATION_FILE = "data/ai_classifications.csv"
 
+# STIX requires an object's ``created`` to stay the same for as long as its id
+# does. Ids here are derived from the value, so creation is a fixed date and
+# only ``modified`` moves. It was previously regenerated on every run.
+CREATED = "2026-01-01T00:00:00.000Z"
+
+# How long a consumer may rely on an indicator without seeing it again.
+MALICIOUS_VALID_DAYS = 30
+CONTEXT_VALID_DAYS = 90
+
+VT_MIN_MALICIOUS = 3
+FP_MIN_CONFIDENCE = 60
+_DOMAIN_RE = re.compile(
+    r"^(?=.{4,253}$)(?:[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{1,62}$")
+
 
 # ---------------------------------------------------------------------------
 # Deterministic IDs
@@ -97,8 +113,13 @@ def build_identity() -> stix2.Identity:
 
 def build_indicator(value: str, indicator_type: str, labels: List[str],
                     name: str, description: str = "",
-                    confidence: int = 50) -> Optional[stix2.Indicator]:
-    """Build a STIX indicator from a value."""
+                    confidence: int = 50,
+                    valid_days: int = CONTEXT_VALID_DAYS) -> Optional[stix2.Indicator]:
+    """Build a STIX indicator from a value.
+
+    It is typed ``malicious-activity`` only when a label says so. Every
+    indicator expires, because domains and addresses change hands.
+    """
     if indicator_type == "domain-name":
         pattern = f"[domain-name:value = '{value}']"
     elif indicator_type == "autonomous-system":
@@ -112,6 +133,7 @@ def build_indicator(value: str, indicator_type: str, labels: List[str],
         return None
 
     ind_id = det_id("indicator", pattern)
+    now = datetime.now(timezone.utc).replace(microsecond=0)
 
     try:
         return stix2.Indicator(
@@ -121,7 +143,10 @@ def build_indicator(value: str, indicator_type: str, labels: List[str],
             description=description or name,
             pattern=pattern,
             pattern_type="stix",
-            valid_from=stix2.utils.get_timestamp(),
+            created=CREATED,
+            modified=now,
+            valid_from=now,
+            valid_until=now + timedelta(days=valid_days),
             labels=labels,
             indicator_types=["malicious-activity" if "malicious" in str(labels)
                              else "anomalous-activity"],
@@ -160,29 +185,143 @@ def build_relationship(source_ref: str, target_ref: str,
 # CSV Processing
 # ---------------------------------------------------------------------------
 
-def process_domains(filepath: str, labels: List[str],
-                    confidence: int = 60) -> List[stix2.Indicator]:
-    """Process domain CSV into indicators."""
-    indicators = []
+def _load_column(filepath: str, column: str = "domain") -> Set[str]:
+    """Lower-cased values of one CSV column; empty when the file is absent."""
+    if not os.path.exists(filepath):
+        return set()
+    with open(filepath, "r", encoding="utf-8-sig", errors="replace") as f:
+        return {(row.get(column) or "").strip().lower()
+                for row in csv.DictReader(f)} - {""}
+
+
+def _load_lines(filepath: str) -> Set[str]:
+    """Lower-cased, non-comment lines of a text file."""
+    if not os.path.exists(filepath):
+        return set()
+    with open(filepath, "r", encoding="utf-8") as f:
+        return {line.strip().lower() for line in f
+                if line.strip() and not line.startswith("#")}
+
+
+def load_evidence(data_dir: str = "data") -> Dict[str, Any]:
+    """Collect what is actually known about each domain, by source."""
+    d = Path(data_dir)
+    evidence: Dict[str, Any] = {
+        "allow": (_load_column(str(d / "dea_allowlist.csv"))
+                  | _load_lines(str(d / "dea_allowlist_local.conf"))
+                  | _load_lines(str(d / "targets.txt"))),
+        "disposable": _load_column(str(d / "dea_domains.csv")),
+        "feeds": {}, "vt": {}, "fingerprints": {},
+    }
+
+    def rows(name):
+        path = d / name
+        if path.exists():
+            with open(path, "r", encoding="utf-8-sig", errors="replace") as f:
+                yield from csv.DictReader(f)
+
+    for row in rows("phishtank_matches.csv"):
+        names = [label for col, label in (("phishtank_match", "PhishTank"),
+                                          ("urlhaus_match", "URLhaus"))
+                 if (row.get(col) or "").strip().lower() == "true"]
+        if names:
+            evidence["feeds"][row["domain"].strip().lower()] = names
+    for row in rows("virustotal_intelligence.csv"):
+        try:
+            count = int(float(row.get("vt_malicious_count") or 0))
+        except ValueError:
+            continue
+        if count >= VT_MIN_MALICIOUS:
+            evidence["vt"][row["domain"].strip().lower()] = count
+    for row in rows("fingerprint_matches.csv"):
+        try:
+            conf = int(row.get("confidence") or 0)
+        except ValueError:
+            continue
+        domain = (row.get("domain") or "").strip().lower()
+        best = evidence["fingerprints"].get(domain)
+        if conf >= FP_MIN_CONFIDENCE and (best is None or conf > best[1]):
+            evidence["fingerprints"][domain] = (row.get("fp_id", ""), conf)
+    return evidence
+
+
+def assess_domain(row: Dict[str, str], evidence: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Decide what, if anything, can honestly be said about one domain.
+
+    Returns None when the domain should not be exported: it is allowlisted, not
+    a valid name, no longer exists, or was merely generated as a possible
+    typosquat with nothing observed to support it. A disposable mailbox domain
+    is context for a signup decision, not malicious activity.
+    """
+    domain = (row.get("domain") or "").strip().lower()
+    if not _DOMAIN_RE.match(domain) or domain in evidence["allow"]:
+        return None
+
+    reasons, confidence = [], 0
+    feeds = evidence["feeds"].get(domain)
+    if feeds:
+        reasons.append("listed by " + " and ".join(feeds))
+        confidence = 85
+    dbl = [h.split(":", 1)[1] for h in (row.get("rbl_hits") or "").split(";")
+           if h.startswith("spamhaus_dbl:")]
+    if dbl:
+        reasons.append("Spamhaus DBL: " + ", ".join(dbl))
+        confidence = max(confidence, 80)
+    vt = evidence["vt"].get(domain)
+    if vt:
+        reasons.append(f"{vt} VirusTotal engines")
+        confidence = max(confidence, min(50 + 3 * vt, 85))
+    if reasons:
+        return {"labels": ["malicious-activity"], "confidence": confidence,
+                "name": f"Reported malicious domain: {domain}",
+                "description": "Evidence: " + "; ".join(reasons),
+                "valid_days": MALICIOUS_VALID_DAYS}
+
+    if "NXDOMAIN" in (row.get("error") or ""):
+        return None
+
+    fingerprint = evidence["fingerprints"].get(domain)
+    if fingerprint:
+        return {"labels": ["infrastructure-fingerprint"], "confidence": 40,
+                "name": f"Domain matching {fingerprint[0]}: {domain}",
+                "description": f"Matches infrastructure fingerprint {fingerprint[0]} "
+                               f"(rule score {fingerprint[1]}). Not confirmed malicious.",
+                "valid_days": MALICIOUS_VALID_DAYS}
+    if domain in evidence["disposable"]:
+        return {"labels": ["disposable-email"], "confidence": 50,
+                "name": f"Disposable email domain: {domain}",
+                "description": "Listed as a disposable or temporary email domain. "
+                               "Not evidence of malicious activity.",
+                "valid_days": CONTEXT_VALID_DAYS}
+    return None
+
+
+def process_domains(filepath: str, evidence: Dict[str, Any]) -> List[stix2.Indicator]:
+    """Turn the domain CSV into indicators, one per domain with evidence."""
+    indicators: List[stix2.Indicator] = []
     if not os.path.exists(filepath):
         print(f"[!] Skipping {filepath} (Not Found)")
         return indicators
 
     print(f"[*] Processing domains from {filepath}...")
+    counts: Dict[str, int] = {}
     with open(filepath, "r", encoding="utf-8") as f:
-        reader = csv.DictReader(f)
-        for row in reader:
-            val = row.get("domain", "").strip()
-            if not val:
+        for row in csv.DictReader(f):
+            verdict = assess_domain(row, evidence)
+            key = verdict["labels"][0] if verdict else "not exported"
+            counts[key] = counts.get(key, 0) + 1
+            if not verdict:
                 continue
-            ind = build_indicator(val, "domain-name",
-                                  labels + ["suspicious-domain"],
-                                  f"Suspicious Domain: {val}",
-                                  confidence=confidence)
+            ind = build_indicator(row["domain"].strip().lower(), "domain-name",
+                                  verdict["labels"], verdict["name"],
+                                  verdict["description"],
+                                  confidence=verdict["confidence"],
+                                  valid_days=verdict["valid_days"])
             if ind:
                 indicators.append(ind)
 
-    print(f"    - {len(indicators)} domain indicators")
+    for key, n in sorted(counts.items(), key=lambda kv: -kv[1]):
+        print(f"    - {key}: {n}")
     return indicators
 
 
@@ -202,7 +341,7 @@ def process_asns(filepath: str, labels: List[str],
             name = row.get("Name", row.get("asn_name", "Unknown"))
             if not val:
                 continue
-            desc = f"Suspicious ASN: {val} ({name})"
+            desc = f"Network of interest: {val} ({name}) [{', '.join(labels)}]"
             ind = build_indicator(val, "autonomous-system", labels, desc, desc,
                                   confidence=confidence)
             if ind:
@@ -227,7 +366,7 @@ def process_ips(filepath: str, labels: List[str],
             val = row.get("IP", row.get("ip", "")).strip()
             if not val:
                 continue
-            desc = f"Suspicious IP: {val}"
+            desc = f"IP address: {val} [{', '.join(labels)}]"
             ind = build_indicator(val, "ipv4-addr", labels, desc, desc,
                                   confidence=confidence)
             if ind:
@@ -386,7 +525,7 @@ def write_bundle(objects: List, output_path: str, label: str) -> None:
     }
 
     with open(output_path, "w", encoding="utf-8") as f:
-        json.dump(bundle_data, f, indent=4)
+        json.dump(bundle_data, f, separators=(",", ":"))
     print(f"[+] {label} bundle -> {output_path} ({len(objects)} objects)")
 
 
@@ -420,17 +559,14 @@ def main():
     all_indicators: List[stix2.Indicator] = []
 
     # Domains
-    all_indicators.extend(process_domains(
-        args.input,
-        ["malicious-activity", "anomalous-activity"],
-        confidence=60
-    ))
+    all_indicators.extend(process_domains(args.input, load_evidence()))
 
-    # Suspicious ASNs
+    # Networks that host many of the domains we collect. Whole networks are
+    # context for an analyst, never something to block as malicious.
     all_indicators.extend(process_asns(
         args.suspicious_asns,
-        ["malicious-activity", "hosting-provider"],
-        confidence=70
+        ["hosting-provider", "frequently-observed-network"],
+        confidence=30
     ))
 
     # VPN ASNs

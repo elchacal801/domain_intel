@@ -32,7 +32,10 @@ logger = logging.getLogger(__name__)
 # --- Configuration ---
 
 PHISHTANK_URL = "https://data.phishtank.com/data/online-valid.csv.gz"
-URLHAUS_URL = "https://urlhaus.abuse.ch/downloads/csv/"
+# The keyless export ended on 2026-10-21 and now answers 410. The replacement
+# carries the free Auth-Key in the path, so this URL must never be logged.
+URLHAUS_URL = "https://urlhaus-api.abuse.ch/v2/files/exports/{key}/recent.csv"
+ALLOWLIST_FILE = "data/dea_allowlist_local.conf"
 DEFAULT_INPUT = "data/dea_domains.csv"
 DEFAULT_OUTPUT = "data/phishtank_matches.csv"
 CACHE_DB_PATH = "data/.phishtank_cache/cache.db"
@@ -182,7 +185,8 @@ def cross_reference_domains(
 @retry(max_attempts=3, backoff_base=2.0, exceptions=(requests.RequestException,))
 def _download(url: str, timeout: int = 120) -> requests.Response:
     """Download a URL with retry and exponential backoff."""
-    resp = requests.get(url, timeout=timeout)
+    resp = requests.get(url, timeout=timeout,
+                        headers={"User-Agent": "DomainIntel-Feeds/1.0"})
     resp.raise_for_status()
     return resp
 
@@ -214,7 +218,26 @@ def _load_cached_feeds(cache) -> Optional[Tuple[Dict, Dict]]:
     return None
 
 
-def build_bad_domain_set(cache=None) -> Tuple[Dict, Dict]:
+def _reason(exc: Exception) -> str:
+    """Describe a download failure without the URL, which may hold a key."""
+    status = getattr(getattr(exc, "response", None), "status_code", None)
+    return f"HTTP {status}" if status else type(exc).__name__
+
+
+def load_allowlist(path: str = ALLOWLIST_FILE) -> set:
+    """Domains so widely shared that one abusive URL says nothing about them."""
+    if not os.path.isfile(path):
+        return set()
+    with open(path, "r", encoding="utf-8") as f:
+        return {line.strip().lower() for line in f
+                if line.strip() and not line.startswith("#")}
+
+
+class FeedUnavailable(RuntimeError):
+    """A feed could not be loaded, so "no match" would not mean "clean"."""
+
+
+def build_bad_domain_set(cache=None, failures: Optional[List[str]] = None) -> Tuple[Dict, Dict]:
     """Download and parse PhishTank and URLhaus feeds.
 
     Uses caching to avoid re-downloading within DATASET_TTL_DAYS.
@@ -222,10 +245,13 @@ def build_bad_domain_set(cache=None) -> Tuple[Dict, Dict]:
 
     Args:
         cache: Optional ShodanCache instance for caching.
+        failures: Optional list that receives the name of each feed that
+            could not be loaded or came back empty.
 
     Returns:
         Tuple of (phishtank_map, urlhaus_map).
     """
+    failures = failures if failures is not None else []
     # Check cache first
     if cache is not None:
         cached = _load_cached_feeds(cache)
@@ -242,21 +268,27 @@ def build_bad_domain_set(cache=None) -> Tuple[Dict, Dict]:
         raw_csv = gzip.decompress(resp.content)
         phishtank_map = parse_phishtank_csv(io.StringIO(raw_csv.decode("utf-8", errors="replace")))
     except Exception as e:
-        logger.error("Failed to download/parse PhishTank feed: %s", e)
+        logger.error("Failed to download/parse PhishTank feed: %s", _reason(e))
+    if not phishtank_map:
+        failures.append("PhishTank")
 
-    # Download URLhaus (ZIP with csv.txt)
-    try:
-        logger.info("Downloading URLhaus feed from %s", URLHAUS_URL)
-        resp = _download(URLHAUS_URL)
-        import zipfile
-        with zipfile.ZipFile(io.BytesIO(resp.content)) as z:
-            csv_data = z.read("csv.txt").decode("utf-8", errors="replace")
-        urlhaus_map = parse_urlhaus_csv(io.StringIO(csv_data))
-    except Exception as e:
-        logger.error("Failed to download/parse URLhaus feed: %s", e)
+    # Download URLhaus
+    key = os.environ.get("ABUSECH_AUTH_KEY", "").strip()
+    if key:
+        try:
+            logger.info("Downloading URLhaus feed")
+            resp = _download(URLHAUS_URL.format(key=key))
+            urlhaus_map = parse_urlhaus_csv(io.StringIO(resp.content.decode("utf-8", errors="replace")))
+        except Exception as e:
+            logger.error("Failed to download/parse URLhaus feed: %s", _reason(e))
+        if not urlhaus_map:
+            failures.append("URLhaus")
+    else:
+        logger.warning("ABUSECH_AUTH_KEY is not set, so URLhaus was not checked. "
+                       "A free key is available at https://auth.abuse.ch/")
 
-    # Cache results
-    if cache is not None:
+    # Cache results, but never an outage
+    if cache is not None and not failures:
         cache.set("_phishtank_domains", phishtank_map)
         cache.set("_urlhaus_domains", urlhaus_map)
         cache.set("_feed_meta", {
@@ -298,8 +330,13 @@ def run(input_file: str, output_file: str) -> int:
     cache = ShodanCache(db_path=CACHE_DB_PATH)
 
     try:
-        phishtank_map, urlhaus_map = build_bad_domain_set(cache=cache)
-        results = cross_reference_domains(domains, phishtank_map, urlhaus_map)
+        failures: List[str] = []
+        phishtank_map, urlhaus_map = build_bad_domain_set(cache=cache, failures=failures)
+        if not phishtank_map and not urlhaus_map:
+            raise FeedUnavailable("no feed could be loaded; keeping the previous output")
+        allow = load_allowlist()
+        results = cross_reference_domains([d for d in domains if d.lower() not in allow],
+                                          phishtank_map, urlhaus_map)
 
         # Write output
         os.makedirs(os.path.dirname(output_file) or ".", exist_ok=True)
@@ -311,6 +348,8 @@ def run(input_file: str, output_file: str) -> int:
         logger.info(
             "Found %d domain matches. Output: %s", len(results), output_file
         )
+        if failures:
+            logger.error("Not checked this run: %s", ", ".join(failures))
         return len(results)
     finally:
         cache.close()
@@ -325,7 +364,11 @@ def main():
     parser.add_argument("--output", default=DEFAULT_OUTPUT, help="Output CSV file")
     args = parser.parse_args()
 
-    count = run(args.input, args.output)
+    try:
+        count = run(args.input, args.output)
+    except FeedUnavailable as exc:
+        logger.error("%s", exc)
+        sys.exit(1)
     logger.info("Done. %d domains matched.", count)
 
 

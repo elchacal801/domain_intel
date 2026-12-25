@@ -3,7 +3,7 @@ name: "Gname Registrar + Cloudflare China Hosting"
 description: >
   Domains registered through Gname using Cloudflare NS with Chinese
   hosting ASN, pattern seen in bulk fraud domain registration campaigns.
-version: 1
+version: 2
 
 indicators:
   - field: registrar
@@ -14,6 +14,16 @@ indicators:
     match_type: contains
     value: "cloudflare"
     required: true
+
+# Registrar plus DNS provider is an ordinary combination. The pattern described
+# above is the Chinese hosting, so require it.
+any_of:
+  - field: cc
+    match_type: exact
+    value: "CN"
+  - field: a_record_asn
+    match_type: regex
+    value: "^(45102|37963|132203|45090|55990|136907|4134|4837|4808|9808|38365)$"
 
 confidence_base: 65
 

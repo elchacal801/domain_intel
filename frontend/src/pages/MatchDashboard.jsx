@@ -151,7 +151,7 @@ export default function MatchDashboard() {
     return d;
   }, [fpMatches, domainFilter, selectedFpIds, selectedTlds, selectedRegistrars]);
 
-  const hasActive = domainFilter || selectedFpIds.length || selectedTlds.length || selectedRegistrars.length;
+  const hasActive = Boolean(domainFilter || selectedFpIds.length || selectedTlds.length || selectedRegistrars.length);
   function clearFilters() { setDomainFilter(''); setSelectedFpIds([]); setSelectedTlds([]); setSelectedRegistrars([]); }
 
   function exportCSV() {
@@ -236,7 +236,7 @@ export default function MatchDashboard() {
           </thead>
           <tbody>
             {table.getRowModel().rows.length === 0 ? (
-              <tr><td colSpan={columns.length} className="px-4 py-12 text-center text-text-muted">No matches found</td></tr>
+              <tr><td colSpan={columns.length} className="px-4 py-12 text-center text-text-muted">{loadErrors.includes('matches') ? 'Match data could not be loaded. Try reloading the page.' : 'No matches found'}</td></tr>
             ) : table.getRowModel().rows.map(row => (
               <tr key={row.id} onClick={() => navigate(`/investigate/${row.original.domain}`)}>
                 {row.getVisibleCells().map(cell => (

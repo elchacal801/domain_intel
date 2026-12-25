@@ -25,6 +25,7 @@ from Levenshtein import ratio as levenshtein_ratio
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__)))
 from shodan_utils import ShodanCache
+from shared.orgnames import is_screenable_org
 from shared.retry import retry
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
@@ -38,7 +39,7 @@ DEFAULT_OUTPUT = "data/dea_domains_probed.csv"
 CACHE_DB_PATH = "data/.icij_cache/cache.db"
 DATASET_TTL_DAYS = 7   # re-download dataset weekly
 CACHE_TTL_DAYS = 7     # per-org match cache TTL
-MATCH_THRESHOLD = 70   # minimum Levenshtein score (0-100)
+MATCH_THRESHOLD = 90   # minimum Levenshtein score (0-100); 70 matched unrelated names
 
 # CSV file name patterns inside the ZIP (ICIJ uses these prefixes)
 ENTITY_CSV_PATTERNS = ["nodes-entities", "nodes_entities", "entities"]
@@ -184,14 +185,14 @@ def download_and_parse(
     url: str = ICIJ_ZIP_URL,
     cache_dir: str = "",
 ) -> List[Dict[str, str]]:
-    """Download ICIJ ZIP, extract, and parse entity + officer CSVs.
+    """Download ICIJ ZIP, extract, and parse the entity CSV.
 
     Args:
         url: URL to download from.
         cache_dir: Directory for temp file storage.
 
     Returns:
-        Combined list of entity + officer entries.
+        List of entity entries.
     """
     logger.info("Downloading ICIJ OffshoreLeaks dataset from %s", url)
 
@@ -211,13 +212,12 @@ def download_and_parse(
 
         logger.info("Downloaded to %s, extracting...", zip_path)
 
-        entity_data, officer_data = extract_icij_csvs(zip_path)
+        entity_data, _ = extract_icij_csvs(zip_path)
 
         entries = []
+        # Officers are mostly private individuals; only entities are screened.
         if entity_data:
             entries.extend(parse_icij_nodes_csv(io.StringIO(entity_data), "Entity"))
-        if officer_data:
-            entries.extend(parse_icij_nodes_csv(io.StringIO(officer_data), "Officer"))
 
         return entries
     finally:
@@ -280,7 +280,7 @@ def build_org_lookup(
     unique_orgs = set()
     for row in rows:
         org = get_org_name(row)
-        if org:
+        if is_screenable_org(org):
             unique_orgs.add(org)
 
     org_list = sorted(unique_orgs)
@@ -311,8 +311,7 @@ def build_org_lookup(
             cache.set(cache_key, match_data)
 
         if result:
-            logger.info("  MATCH: '%s' -> %s (score=%s, %s)",
-                        org[:50], result["icij_dataset"],
+            logger.info("  MATCH: %s (score=%s, %s)", result["icij_dataset"],
                         result["icij_match_score"], result["icij_jurisdiction"])
 
     return lookup

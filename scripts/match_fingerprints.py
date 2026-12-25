@@ -26,7 +26,6 @@ logger = logging.getLogger(__name__)
 FIELD_ALIASES: Dict[str, str] = {
     "ns": "nameservers",
     "mx": "primary_mx",
-    "registrar": "registry",
     "country": "cc",
     "title": "http_title",
 }
@@ -42,6 +41,17 @@ OUTPUT_FIELDS = ["domain", "fp_id", "fp_name", "confidence", "flame_tp_ids", "ev
 FINGERPRINT_DIR = "config/fingerprints"
 DEFAULT_INPUT = "data/dea_domains_probed.csv"
 DEFAULT_OUTPUT = "data/fingerprint_matches.csv"
+
+# Columns that fingerprints use but the probed dataset does not carry. They are
+# read from files beside the input. "registrar" used to be an alias for
+# "registry", which holds the regional IP registry (arin, ripencc), so
+# registrar fingerprints could never match; the VirusTotal and PhishTank
+# modifiers never fired either.
+SUPPLEMENTS = {
+    "domain_registrars.csv": ["registrar"],
+    "virustotal_intelligence.csv": ["vt_malicious_count"],
+    "phishtank_matches.csv": ["phishtank_match"],
+}
 
 
 # ---------------------------------------------------------------------------
@@ -126,7 +136,8 @@ def validate_fingerprint(fp: dict, source: str = "<unknown>") -> dict:
 
     # --- any_of: OR semantics, at least one member must match ---
     any_of = fp.get("any_of") or []
-    for idx, ind in enumerate(any_of):
+    none_of = fp.get("none_of") or []
+    for idx, ind in enumerate(any_of + none_of):
         missing_keys = REQUIRED_INDICATOR_KEYS - set(ind.keys())
         if missing_keys:
             raise ValueError(
@@ -148,6 +159,7 @@ def validate_fingerprint(fp: dict, source: str = "<unknown>") -> dict:
                     f"invalid regex '{ind['value']}': {exc}"
                 )
     fp["any_of"] = any_of
+    fp["none_of"] = none_of
 
     # --- refuse fingerprints that gate nothing ---
     # With no required indicator and no any_of, all_required_pass is vacuously
@@ -269,6 +281,12 @@ def evaluate_fingerprint(fp: dict, row: dict) -> Optional[dict]:
     if not all_required_pass:
         return None
 
+    # none_of: any member matching rules the row out
+    for ind in fp.get("none_of") or []:
+        if check_indicator(str(row.get(ind["field"], "")), ind["match_type"],
+                           ind["value"], ind.get("_compiled")):
+            return None
+
     # any_of: at least one member must match
     any_of = fp.get("any_of") or []
     if any_of:
@@ -370,6 +388,23 @@ def load_fingerprints(directory: str = FINGERPRINT_DIR) -> list:
 # Pipeline run
 # ---------------------------------------------------------------------------
 
+def load_supplements(directory: str) -> Dict[str, dict]:
+    """Load the SUPPLEMENTS files found in *directory*, keyed by domain."""
+    extra: Dict[str, dict] = {}
+    for name, columns in SUPPLEMENTS.items():
+        path = os.path.join(directory, name)
+        if not os.path.isfile(path):
+            logger.warning("%s not found; %s will be blank", path, ", ".join(columns))
+            continue
+        with open(path, "r", encoding="utf-8-sig", errors="replace") as f:
+            for row in csv.DictReader(f):
+                domain = (row.get("domain") or "").strip().lower()
+                if domain:
+                    extra.setdefault(domain, {}).update(
+                        {c: row[c] for c in columns if row.get(c)})
+    return extra
+
+
 def run(input_file: str = DEFAULT_INPUT,
         output_file: str = DEFAULT_OUTPUT,
         fp_dir: str = FINGERPRINT_DIR) -> int:
@@ -387,6 +422,7 @@ def run(input_file: str = DEFAULT_INPUT,
         logger.error("Input file not found: %s", input_file)
         return 0
 
+    supplements = load_supplements(os.path.dirname(input_file) or ".")
     total_matches = 0
     rows_processed = 0
 
@@ -399,6 +435,7 @@ def run(input_file: str = DEFAULT_INPUT,
 
             for row in reader:
                 rows_processed += 1
+                row.update(supplements.get((row.get("domain") or "").lower(), {}))
                 matches = match_domain(row, fingerprints)
                 for m in matches:
                     writer.writerow(m)

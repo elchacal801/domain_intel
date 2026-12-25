@@ -4,13 +4,42 @@ description: >
   Domains confirmed as typosquats (via dnstwist) exhibiting evasion
   behaviors: strategic redirects to brand, active MX, registrant
   mismatch, or sanctions matches.
-version: 2
+version: 3
 
 indicators:
   - field: dnstwist_match
     match_type: exact
     value: "True"
     required: true
+
+# dnstwist_match only says "this name was on our own permutation list", which is
+# where these domains came from. On its own that matched every generated name,
+# including thousands that do not resolve. Require something observed as well.
+# Mail counts only on a real host: not a null MX, localhost, a parking service,
+# or CSC, a registrar that brands use for their own defensive registrations.
+any_of:
+  - field: primary_mx
+    match_type: regex
+    value: "^(?!(.*[.-])?park(ing|[-.\\d]))(?!.*\\.cscdns\\.net)[^.]+\\.+[^.]"
+  - field: redirects_to_brand
+    match_type: exact
+    value: "True"
+  - field: registrant_mismatch
+    match_type: exact
+    value: "True"
+  - field: vt_malicious_count
+    match_type: range
+    value: "3-100"
+  - field: phishtank_match
+    match_type: exact
+    value: "True"
+
+# Registrars that sell only to brand owners: these are the brand's own
+# defensive registrations (702 of 4,515 matches on 2026-10-16).
+none_of:
+  - field: registrar
+    match_type: regex
+    value: "markmonitor|csc corporate|com laude|safenames|brandsight|gandi corporate"
 
 confidence_base: 45
 
@@ -20,8 +49,8 @@ confidence_modifiers:
     value: "True"
     delta: 30
   - field: primary_mx
-    match_type: contains
-    value: "."
+    match_type: regex
+    value: "^(?!(.*[.-])?park(ing|[-.\\d]))(?!.*\\.cscdns\\.net)[^.]+\\.+[^.]"
     delta: 20
   - field: registrant_mismatch
     match_type: exact

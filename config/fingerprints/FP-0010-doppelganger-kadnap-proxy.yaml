@@ -15,7 +15,7 @@ description: >
   hunt package.
   Source: Lumen "Silence of the hops: the KadNap botnet" (Mar 2026); Spur
   DOPPELGANGER_PROXY tag; Krebs "Giving a Face to ... Faceless" (Apr 2023).
-version: 1
+version: 2
 
 # No AND-gated indicators: this fingerprint is gated purely by any_of.
 indicators: []
@@ -24,17 +24,12 @@ any_of:
   # OR semantics: at least one of these must match. Previously these
   # were indicators with required:false, which made the fingerprint
   # match every row -- the engine had no OR until any_of was added.
-  # Storefront / brand
+  # Storefront. "doppelganger" alone is an ordinary word, and proxycheck.io
+  # flags cannot tell one proxy network from another (they matched the same
+  # 1,256 domains as FP-0009), so neither may name this operator on its own.
   - field: domain
     match_type: contains
-    value: "doppelganger"
-  # proxycheck.io enrichment (enrich_proxy_check.py)
-  - field: proxy_detected
-    match_type: exact
-    value: "yes"
-  - field: proxy_type
-    match_type: contains
-    value: "Residential"
+    value: "doppelganger.shop"
 
 confidence_base: 65
 

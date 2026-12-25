@@ -9,7 +9,7 @@ description: >
   Hex SDK, Castar SDK, Earn SDK) are distributed via Android apps and Windows
   binaries to recruit residential exit nodes.
   Source: Google GTIG (Jan 2026), SecurityScorecard Operation Phantom Circuit.
-version: 1
+version: 2
 
 # No AND-gated indicators: this fingerprint is gated purely by any_of.
 indicators: []
@@ -68,13 +68,13 @@ any_of:
   - field: domain
     match_type: contains
     value: "tabproxy.com"
-  # Enrichment-based detection
+  # Match against the published IPIDEA indicator list.
+  # proxy_detected is deliberately not here. proxycheck.io says only that the
+  # hosting address is some VPN or proxy, never whose: on 2026-10-16 it named
+  # 1,256 domains as IPIDEA, 301 of them on Cloudflare, none on the IPIDEA list.
   - field: ipidea_domain_match
     match_type: exact
     value: "TRUE"
-  - field: proxy_detected
-    match_type: exact
-    value: "yes"
 
 confidence_base: 70
 

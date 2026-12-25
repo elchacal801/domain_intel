@@ -23,6 +23,7 @@ import requests
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__)))
 from shodan_utils import ShodanCache
+from shared.orgnames import is_screenable_org
 from shared.retry import retry
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
@@ -176,7 +177,7 @@ def build_org_lookup(
     unique_orgs = set()
     for row in rows:
         org = get_org_name(row)
-        if org:
+        if is_screenable_org(org):
             unique_orgs.add(org)
 
     org_list = sorted(unique_orgs)
@@ -187,7 +188,7 @@ def build_org_lookup(
 
     lookup = {}
     for i, org in enumerate(org_list):
-        logger.info("[%d/%d] Querying GLEIF: %s", i + 1, len(org_list), org[:60])
+        logger.info("[%d/%d] Querying GLEIF", i + 1, len(org_list))
         result = query_gleif(org, cache=cache, rate_delay=rate_delay)
         lookup[org] = result
         if result["gleif_lei"]:

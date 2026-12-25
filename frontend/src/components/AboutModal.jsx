@@ -12,7 +12,7 @@ const SECTIONS = [
     icon: Target,
     title: 'Operational Intent',
     content:
-      'This platform supports defensive security operations: fraud prevention, brand protection, and detection engineering. It automates the collection, enrichment, and classification pipeline that analysts would otherwise perform manually — ingesting 200k+ domains daily from open-source feeds, enriching them with DNS, ASN, WHOIS, and reputation data, then applying AI-driven classification to surface the highest-risk threats.',
+      'This platform supports defensive security operations: fraud prevention, brand protection, and detection engineering. It automates the collection, enrichment, and classification pipeline that analysts would otherwise perform manually — collecting domains from open-source feeds, enriching them with DNS, ASN, WHOIS and reputation data, and suggesting which ones deserve a closer look. Most listed domains are disposable-mail providers, which are a nuisance rather than a threat.',
   },
   {
     icon: Network,
@@ -22,8 +22,8 @@ const SECTIONS = [
       { label: 'Triage', detail: 'Heuristic funnel reduces 200k+ domains to ~10k high-priority candidates using keyword matching and target similarity scoring.' },
       { label: 'Enrichment', detail: 'Bulk DNS resolution (MX, NS, A-records), Team Cymru ASN lookups, Shodan vulnerability scanning, and WHOIS registrar data — all with rate limiting and caching.' },
       { label: 'Clustering', detail: 'Domains are grouped by shared infrastructure pivots (MX hosts, MX IPs, web hosting IPs, registrar+NS). Known shared providers (Cloudflare, Google, AWS) are detected via ASN and pattern matching, with cluster confidence scored using inverted semantics for web hosting.' },
-      { label: 'AI Classification', detail: 'LLM-based analysis (Claude/Gemini/GPT fallback chain) classifies site intent and detects semantic typosquats that evade regex-based detection.' },
-      { label: 'Pivoting', detail: 'Reverse WHOIS (Whoxy) and Passive DNS (AlienVault OTX) turn individual bad domains into maps of the actor\'s entire network.' },
+      { label: 'AI Classification', detail: 'LLM-based analysis (Claude/Gemini/GPT fallback chain) guesses what a site is for and which brand a name may imitate. It sees page titles and server headers, not page content, so treat its labels as leads to check, not findings.' },
+      { label: 'Pivoting', detail: 'Reverse WHOIS (Whoxy) and Passive DNS (AlienVault OTX) suggest other domains that may share an owner.' },
     ],
   },
   {
@@ -35,7 +35,7 @@ const SECTIONS = [
   {
     icon: Fingerprint,
     title: 'Active Fingerprints',
-    note: 'Auto-generated from YAML definitions in config/fingerprints/.',
+    note: 'Defined in config/fingerprints/.',
     items: [
       { label: 'FP-0001 — OVH cPanel DEA Infrastructure', detail: 'Bulk DEA domains on OVH (ASN 16276) using cprapid.com nameservers and temp-mail-pro.com MX.' },
       { label: 'FP-0002 — Alibaba App Sideloading', detail: 'Domains on Alibaba Cloud (ASN 45102) with app sideloading/download keywords, common for malicious APK distribution.' },
@@ -43,7 +43,11 @@ const SECTIONS = [
       { label: 'FP-0004 — Gname + Cloudflare China Hosting', detail: 'Gname registrar + Cloudflare NS + Chinese hosting ASN, a pattern seen in bulk fraud domain registration campaigns.' },
       { label: 'FP-0005 — GoDaddy Bulk Registration', detail: 'GoDaddy registrations with bulk registration indicators, associated with mass domain registration for fraud campaigns.' },
       { label: 'FP-0006 — Coordinated Shell Domain Network', detail: 'Domains sharing non-standard MX infrastructure with no web content and short registration age, indicating coordinated shell networks.' },
-      { label: 'FP-0007 — Typosquat Evasion Infrastructure', detail: 'dnstwist-confirmed typosquats exhibiting evasion behaviors: strategic redirects, active MX, registrant mismatch, or sanctions matches.' },
+      { label: 'FP-0007 — Typosquat Evasion Infrastructure', detail: 'Names on the dnstwist lookalike list that also show something observed: working mail, a redirect to the brand, a known unrelated registrant, or a threat-feed hit.' },
+      { label: 'FP-0008 — PickelHost Mail Infrastructure', detail: 'Domains whose mail is handled by the PickelHost group of mail servers.' },
+      { label: 'FP-0009 — IPIDEA Proxy Network', detail: 'Domains on the published IPIDEA list, or using its brand and SDK names.' },
+      { label: 'FP-0010 — Doppelganger / KadNap Proxy Storefront', detail: 'The Doppelganger proxy storefront domain.' },
+      { label: 'FP-0011 — Remote Access Exposure', detail: 'Domains whose hosting address exposes IP-KVM or remote-management services to the internet. Often legitimate administration.' },
     ],
   },
   {
