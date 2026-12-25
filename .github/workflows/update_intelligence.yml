@@ -389,6 +389,20 @@ jobs:
           fi
           cp data/enriched_candidates.csv docs/data/ || true
 
+      - name: New Domain Leads (SANS Internet Storm Center)
+        timeout-minutes: 10
+        continue-on-error: true
+        run: |
+          python scripts/discover_new_domains.py
+          cp data/new_domain_leads.csv docs/data/ || true
+
+      - name: Offensive AI Exposure (offensive.agency, data by ONYPHE)
+        timeout-minutes: 10
+        continue-on-error: true
+        run: |
+          python scripts/discover_offensive_ai.py
+          cp data/offensive_ai_matches.csv docs/data/ || true
+
       - name: Shadow AI Analysis (OpenClaw)
         env:
           SHODAN_API_KEY: ${{ secrets.SHODAN_API_KEY }}

@@ -67,7 +67,8 @@ OPTIONAL_FILES = {
     },
     "phishtank_matches": {
         "path": "data/phishtank_matches.csv",
-        "fields": ["phishtank_url", "urlhaus_threat", "phishtank_match"],
+        "fields": ["phishtank_url", "urlhaus_threat", "phishtank_match",
+                   "cert_pl_match", "community_reports"],
         "prefix": "phishtank_",
     },
     "virustotal_intelligence": {
@@ -260,9 +261,12 @@ def compute_risk_score(domain_data):
     # number scored every listed domain 0.
     signals["rbl"] = 100.0 if _blocklist_hits(domain_data.get("rbl_hits", "")) else 0.0
 
-    # 5. PhishTank match (binary)
-    pt = domain_data.get("phishtank_match", domain_data.get("phishtank_phishtank_match", ""))
-    signals["phishtank"] = 100.0 if str(pt).strip().lower() in ("true", "1", "yes") else 0.0
+    # 5. PhishTank or CERT Polska listing (binary). Community lists are shown
+    # on the page but not scored.
+    listed = [domain_data.get(k, "") for k in ("phishtank_match", "phishtank_phishtank_match",
+                                               "phishtank_cert_pl_match")]
+    signals["phishtank"] = 100.0 if any(str(v).strip().lower() in ("true", "1", "yes")
+                                        for v in listed) else 0.0
 
     # 6. AI typosquat (binary — has a target)
     typo_target = domain_data.get("typosquat_target", "")

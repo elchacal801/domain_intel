@@ -234,7 +234,9 @@ graph TD
 | `data/discovered_ads.csv` | Block domains actively abusing search engine ads |
 | `data/potential_typosquats.csv` | Monitor for new registrations impersonating your brand |
 | `data/ai_typosquats.csv` | AI-validated typosquatting domains with confidence scores |
-| `data/phishtank_matches.csv` | Domains confirmed on PhishTank/URLhaus feeds |
+| `data/phishtank_matches.csv` | Domains on PhishTank, URLhaus or CERT Polska lists, and community reports |
+| `data/new_domain_leads.csv` | New registrations that contain a protected brand name (leads, unverified) |
+| `data/offensive_ai_matches.csv` | Monitored or lookalike domains on hosts exposing an AI attack tool (not proof of malice) |
 | `data/fingerprint_matches.csv` | Domains matching known abuse infrastructure patterns |
 
 ### For Threat Researchers
@@ -412,7 +414,9 @@ After merge, the full dataset receives deeper enrichment:
 |---|---|---|
 | `enrich_shodan.py` | Shodan | 1 RPS, credit-budgeted |
 | `enrich_virustotal.py` | VirusTotal | 4 RPM, credit-budgeted |
-| `enrich_phishtank.py` | PhishTank + URLhaus | Bulk feed download |
+| `enrich_phishtank.py` | PhishTank, URLhaus, CERT Polska, PhishDestroy, phishunt | Bulk feed download |
+| `discover_new_domains.py` | SANS Internet Storm Center | One download a day |
+| `discover_offensive_ai.py` | offensive.agency, offensive-ai-intel | One download a day |
 | `enrich_gleif.py` | GLEIF | Bulk API with local caching |
 | `enrich_opensanctions.py` | OpenSanctions | Bulk dataset with local caching |
 | `enrich_icij.py` | ICIJ OffshoreLeaks | Bulk dataset with local caching |
@@ -651,7 +655,7 @@ pytest
 pytest tests/test_llm_client.py -v
 ```
 
-**981 tests across 45 modules**, run automatically on every push and pull
+**1,002 tests across 46 modules**, run automatically on every push and pull
 request by the `Tests` workflow (`.github/workflows/tests.yml`) on Python 3.11.
 
 `pytest.ini` sets `testpaths = tests`, so a bare `pytest` never collects
@@ -798,6 +802,12 @@ Contributions are welcome. Please follow these guidelines:
 | [ICIJ OffshoreLeaks](https://offshoreleaks.icij.org/) | Dataset | Offshore entity screening |
 | [PhishTank](https://phishtank.org/) | Feed | Confirmed phishing URL database |
 | [URLhaus](https://urlhaus.abuse.ch/) | Feed | Malware URL database |
+| [CERT Polska](https://cert.pl/en/warning-list/) | Feed | Reviewed phishing warning list |
+| [PhishDestroy](https://phishdestroy.io/), [phishunt](https://phishunt.io/) | Feed | Community phishing reports, shown as context only |
+| [SANS Internet Storm Center](https://isc.sans.edu/diary/32452) | Feed | Domains first seen in the last day |
+| [offensive.agency](https://www.offensive.agency/), data by [ONYPHE](https://www.onyphe.io) | Feed (CC BY 4.0) | Domains on hosts exposing autonomous attack tools |
+| [offensive-ai-intel](https://github.com/fareedfauzi/offensive-ai-intel) | Dataset (MIT) | Domains named in reports on AI-enabled attacks |
+| [doodad-labs](https://github.com/doodad-labs/disposable-email-domains), [Castle](https://github.com/castle/disposable-email-domains) and others | Lists | Disposable email domains, with a daily mail-server check |
 | [Team Cymru](https://www.team-cymru.com/) | DNS | IP → ASN mapping |
 | [RIPE Stat](https://stat.ripe.net/) | API | ASN metadata enrichment |
 | [crt.sh](https://crt.sh/) | API | Certificate Transparency search (often unavailable) |

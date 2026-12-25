@@ -211,7 +211,7 @@ def load_evidence(data_dir: str = "data") -> Dict[str, Any]:
                   | _load_lines(str(d / "dea_allowlist_local.conf"))
                   | _load_lines(str(d / "targets.txt"))),
         "disposable": _load_column(str(d / "dea_domains.csv")),
-        "feeds": {}, "vt": {}, "fingerprints": {},
+        "feeds": {}, "community": {}, "vt": {}, "fingerprints": {},
     }
 
     def rows(name):
@@ -222,10 +222,14 @@ def load_evidence(data_dir: str = "data") -> Dict[str, Any]:
 
     for row in rows("phishtank_matches.csv"):
         names = [label for col, label in (("phishtank_match", "PhishTank"),
-                                          ("urlhaus_match", "URLhaus"))
+                                          ("urlhaus_match", "URLhaus"),
+                                          ("cert_pl_match", "CERT Polska"))
                  if (row.get(col) or "").strip().lower() == "true"]
         if names:
             evidence["feeds"][row["domain"].strip().lower()] = names
+        community = (row.get("community_reports") or "").strip()
+        if community:
+            evidence["community"][row["domain"].strip().lower()] = community.replace(";", " and ")
     for row in rows("virustotal_intelligence.csv"):
         try:
             count = int(float(row.get("vt_malicious_count") or 0))
@@ -279,6 +283,14 @@ def assess_domain(row: Dict[str, str], evidence: Dict[str, Any]) -> Optional[Dic
 
     if "NXDOMAIN" in (row.get("error") or ""):
         return None
+
+    community = evidence.get("community", {}).get(domain)
+    if community:
+        return {"labels": ["anomalous-activity"], "confidence": 50,
+                "name": f"Reported domain: {domain}",
+                "description": f"Listed by {community}, a community or automated list. "
+                               "Not independently confirmed.",
+                "valid_days": MALICIOUS_VALID_DAYS}
 
     fingerprint = evidence["fingerprints"].get(domain)
     if fingerprint:

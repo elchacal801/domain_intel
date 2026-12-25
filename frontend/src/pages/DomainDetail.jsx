@@ -124,7 +124,7 @@ export default function DomainDetail() {
   const showRisk = hasAny(d, ['risk_tags', 'rbl_hits', 'otx_risk', 'risk_score']);
   const showShodan = hasAny(d, ['shodan_ports', 'shodan_vulns', 'shodan_os', 'shodan_tags', 'shodan_hostnames']);
   const showVT = hasAny(d, ['vt_malicious_count', 'vt_undetected_count', 'vt_last_analysis']);
-  const showPhishTank = hasAny(d, ['phishtank_phishtank_url', 'phishtank_urlhaus_threat', 'phishtank_phishtank_match']);
+  const showPhishTank = hasAny(d, ['phishtank_phishtank_url', 'phishtank_urlhaus_threat', 'phishtank_phishtank_match', 'phishtank_cert_pl_match', 'phishtank_community_reports']);
   const showOpenClaw = hasAny(d, ['openclaw_agent_type', 'openclaw_exposure_level', 'openclaw_model_id']);
 
   // STIX export
@@ -367,11 +367,13 @@ export default function DomainDetail() {
 
       {/* PhishTank / URLhaus */}
       {showPhishTank && (
-        <Section title="PhishTank / URLhaus" icon={<Shield className="h-3.5 w-3.5 text-orange-400/50" />} accentColor="rgba(249,115,22,0.12)">
+        <Section title="Phishing Reports" icon={<Shield className="h-3.5 w-3.5 text-orange-400/50" />} accentColor="rgba(249,115,22,0.12)">
           <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2">
             <Field label="PhishTank URL" value={d.phishtank_phishtank_url} mono />
             <Field label="URLhaus Threat" value={d.phishtank_urlhaus_threat} />
-            <Field label="Matched" value={d.phishtank_phishtank_match} />
+            <Field label="PhishTank Match" value={d.phishtank_phishtank_match} />
+            <Field label="CERT Polska Warning List" value={d.phishtank_cert_pl_match} />
+            <Field label="Community Lists (unconfirmed)" value={d.phishtank_community_reports} />
           </dl>
         </Section>
       )}
