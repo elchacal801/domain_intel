@@ -185,6 +185,25 @@ def load_targets(targets_file: str) -> Set[str]:
     return targets
 
 
+# doodad-labs checks every base domain it lists for a mail server once a day.
+# In December 2026, 0 of 500 sampled names missing from the active list had one.
+LIVENESS_ROOT_URL = "https://dmails.doodadlabs.org/data/root.raw.txt"
+LIVENESS_ACTIVE_URL = "https://dmails.doodadlabs.org/data/active.raw.txt"
+LIVENESS_MIN_ACTIVE = 20000
+
+
+def drop_inactive(dea: Set[str], checked: Set[str], active: Set[str]) -> Set[str]:
+    """Remove domains that were checked upstream and have no mail server.
+
+    Subdomains are kept: about one in five still takes mail after its parent
+    stops. If the active list is missing or implausibly small, nothing is
+    removed, because that is an outage and not thousands of dead domains.
+    """
+    if len(active) < LIVENESS_MIN_ACTIVE or not checked:
+        return dea
+    return dea - (checked - active)
+
+
 def collect_discovery_domains(targets: Set[str]) -> Dict[str, Set[str]]:
     """
     Collect discovery artifacts into a dict keyed by source type.
@@ -353,6 +372,19 @@ def collect_discovery_domains(targets: Set[str]) -> Dict[str, Set[str]]:
         except Exception as e:
             log(f"  [!] Failed to read {mx_pivot_file}: {e}")
 
+    # 7c. Brand lookalikes: newly registered (discover_new_domains.py), and on
+    # hosts exposing an attack tool (discover_offensive_ai.py)
+    for label, path in (("new_domains", "data/new_domain_leads.csv"),
+                        ("offensive_ai", "data/offensive_ai_matches.csv")):
+        if not os.path.exists(path):
+            continue
+        with open(path, "r", encoding="utf-8") as f:
+            found = {normalize_domain(r.get("domain") or "") for r in csv.DictReader(f)}
+        found = {d for d in found if is_valid_domain(d)} - targets
+        if found:
+            log(f"  [+] {label:28s} {len(found):7d} domains  (local, targets excluded)")
+            discovery[label] = found
+
     # 8. Shodan favicon pivot results (shodan_pivot.py -> infrastructure sharing)
     shodan_file = "data/shodan_pivots.csv"
     if os.path.exists(shodan_file):
@@ -399,6 +431,8 @@ def main() -> None:
                     help="Disable allowlist subtraction from DEA output (filtering is ON by default)")
     ap.add_argument("--local-allowlist", default="data/dea_allowlist_local.conf",
                     help="Path to local allowlist file (always loaded as fallback)")
+    ap.add_argument("--keep-inactive", action="store_true",
+                    help="Also keep domains that upstream found to have no mail server")
     ap.add_argument("--tranco-top-n", type=int, default=10000,
                     help="Subtract Tranco top-N domains from DEA (default: 10000, 0 to disable)")
     ap.add_argument("--no-filter-tranco", action="store_true",
@@ -418,9 +452,6 @@ def main() -> None:
          parse_line_list),
         ("mailchecker_list",
          "https://raw.githubusercontent.com/FGRibreau/mailchecker/master/list.txt",
-         parse_line_list),
-        ("andreis_disposable",
-         "https://raw.githubusercontent.com/andreis/disposable-email-domains/master/domains.txt",
          parse_line_list),
         ("pypi_blocklist_conf",
          "https://raw.githubusercontent.com/disposable-email-domains/disposable-email-domains/main/disposable_email_blocklist.conf",
@@ -443,6 +474,9 @@ def main() -> None:
         ("tempemail_mxrecords_csv",
          "https://raw.githubusercontent.com/infiniteloopltd/TempEmailDomainMXRecords/refs/heads/master/TempEmailDomainMXRecords.csv",
          parse_tempemail_mx_csv),
+        ("castle_most_abused",
+         "https://raw.githubusercontent.com/castle/disposable-email-domains/master/disposable-email-domains.txt",
+         parse_line_list),
         ("doodad_labs_blocklist",
          "https://raw.githubusercontent.com/doodad-labs/disposable-email-domains/refs/heads/main/data/domains.txt",
          parse_line_list),
@@ -497,6 +531,13 @@ def main() -> None:
         dea |= doms
 
     log(f"[*] DEA merged total (pre-allowlist): {len(dea)}")
+
+    if not args.keep_inactive:
+        checked, _ = safe_fetch_parse("liveness_checked", LIVENESS_ROOT_URL, parse_line_list, args.timeout)
+        active, _ = safe_fetch_parse("liveness_active", LIVENESS_ACTIVE_URL, parse_line_list, args.timeout)
+        before = len(dea)
+        dea = drop_inactive(dea | active, checked, active)
+        log(f"[*] DEA with a mail server or not checked upstream: {len(dea)}  (was {before})")
 
     # ════════════════════════════════════════════════════════════
     # PHASE 2: Fetch and apply allowlist + Tranco top-N

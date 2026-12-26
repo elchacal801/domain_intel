@@ -1,227 +1,16 @@
 [
   {
     "date": "2026-10-16",
-    "headline": "Full Manual Analysis Required",
-    "executive_summary": "AI Generation Failed after exhausting all models. Processed 354579 domains.",
-    "strategic_assessment": "Automated analysis unavailable. Review stats manually.",
-    "operational_intelligence": "N/A",
-    "registrar_risk_outlook": "N/A",
+    "correction": true,
+    "headline": "Data correction: the 16 October 2026 figures have been recalculated",
+    "executive_summary": "A review in December 2026 found that much of what this page reported was wrong. The same dataset has been recalculated. It covers 354,530 domains, of which 96,106 were live. Fingerprint matches fall from 22,516 to 7,068, and domains exported as malicious fall from 357,502 to 13. No new data has been collected since 16 October.",
+    "operational_intelligence": "- **Blocklist hits:** 75,865 Spamhaus listings were removed. Most were error replies counted as listings, and the rest could not be told apart.\n- **Lookalike domains:** the rule matched every generated name. It now also needs working mail, a redirect, or a threat-feed hit.\n- **Proxy networks:** 1,256 domains were attributed to both IPIDEA and Doppelganger because their address looked like a VPN. All of those matches were removed.\n- **Sanctions and offshore matches:** matches against people's names were removed.\n- **AI labels:** \"phishing\" and \"C2\" labels are now shown as unverified guesses.",
     "key_risks": [
-      "AI Unavailable",
-      "Quota Exceeded"
+      "Domains change hands quickly, and this data is from 16 October 2026. Check anything here before acting on it.",
+      "If you imported an earlier STIX export, remove it: it labelled ordinary services, including docs.google.com, as malicious."
     ],
-    "action_items": [
-      "Check API Keys",
-      "Check Billing"
-    ]
-  },
-  {
-    "date": "2026-10-15",
-    "headline": "Full Manual Analysis Required",
-    "executive_summary": "AI Generation Failed after exhausting all models. Processed 354085 domains.",
-    "strategic_assessment": "Automated analysis unavailable. Review stats manually.",
-    "operational_intelligence": "N/A",
-    "registrar_risk_outlook": "N/A",
-    "key_risks": [
-      "AI Unavailable",
-      "Quota Exceeded"
-    ],
-    "action_items": [
-      "Check API Keys",
-      "Check Billing"
-    ]
-  },
-  {
-    "date": "2026-10-14",
-    "headline": "Full Manual Analysis Required",
-    "executive_summary": "AI Generation Failed after exhausting all models. Processed 353640 domains.",
-    "strategic_assessment": "Automated analysis unavailable. Review stats manually.",
-    "operational_intelligence": "N/A",
-    "registrar_risk_outlook": "N/A",
-    "key_risks": [
-      "AI Unavailable",
-      "Quota Exceeded"
-    ],
-    "action_items": [
-      "Check API Keys",
-      "Check Billing"
-    ]
-  },
-  {
-    "date": "2026-10-13",
-    "headline": "Full Manual Analysis Required",
-    "executive_summary": "AI Generation Failed after exhausting all models. Processed 353490 domains.",
-    "strategic_assessment": "Automated analysis unavailable. Review stats manually.",
-    "operational_intelligence": "N/A",
-    "registrar_risk_outlook": "N/A",
-    "key_risks": [
-      "AI Unavailable",
-      "Quota Exceeded"
-    ],
-    "action_items": [
-      "Check API Keys",
-      "Check Billing"
-    ]
-  },
-  {
-    "date": "2026-10-12",
-    "headline": "Full Manual Analysis Required",
-    "executive_summary": "AI Generation Failed after exhausting all models. Processed 352649 domains.",
-    "strategic_assessment": "Automated analysis unavailable. Review stats manually.",
-    "operational_intelligence": "N/A",
-    "registrar_risk_outlook": "N/A",
-    "key_risks": [
-      "AI Unavailable",
-      "Quota Exceeded"
-    ],
-    "action_items": [
-      "Check API Keys",
-      "Check Billing"
-    ]
-  },
-  {
-    "date": "2026-10-11",
-    "headline": "Full Manual Analysis Required",
-    "executive_summary": "AI Generation Failed after exhausting all models. Processed 351992 domains.",
-    "strategic_assessment": "Automated analysis unavailable. Review stats manually.",
-    "operational_intelligence": "N/A",
-    "registrar_risk_outlook": "N/A",
-    "key_risks": [
-      "AI Unavailable",
-      "Quota Exceeded"
-    ],
-    "action_items": [
-      "Check API Keys",
-      "Check Billing"
-    ]
-  },
-  {
-    "date": "2026-10-10",
-    "headline": "Full Manual Analysis Required",
-    "executive_summary": "AI Generation Failed after exhausting all models. Processed 352807 domains.",
-    "strategic_assessment": "Automated analysis unavailable. Review stats manually.",
-    "operational_intelligence": "N/A",
-    "registrar_risk_outlook": "N/A",
-    "key_risks": [
-      "AI Unavailable",
-      "Quota Exceeded"
-    ],
-    "action_items": [
-      "Check API Keys",
-      "Check Billing"
-    ]
-  },
-  {
-    "date": "2026-10-09",
-    "headline": "Full Manual Analysis Required",
-    "executive_summary": "AI Generation Failed after exhausting all models. Processed 351132 domains.",
-    "strategic_assessment": "Automated analysis unavailable. Review stats manually.",
-    "operational_intelligence": "N/A",
-    "registrar_risk_outlook": "N/A",
-    "key_risks": [
-      "AI Unavailable",
-      "Quota Exceeded"
-    ],
-    "action_items": [
-      "Check API Keys",
-      "Check Billing"
-    ]
-  },
-  {
-    "date": "2026-10-08",
-    "headline": "Full Manual Analysis Required",
-    "executive_summary": "AI Generation Failed after exhausting all models. Processed 350035 domains.",
-    "strategic_assessment": "Automated analysis unavailable. Review stats manually.",
-    "operational_intelligence": "N/A",
-    "registrar_risk_outlook": "N/A",
-    "key_risks": [
-      "AI Unavailable",
-      "Quota Exceeded"
-    ],
-    "action_items": [
-      "Check API Keys",
-      "Check Billing"
-    ]
-  },
-  {
-    "date": "2026-10-07",
-    "headline": "Full Manual Analysis Required",
-    "executive_summary": "AI Generation Failed after exhausting all models. Processed 349746 domains.",
-    "strategic_assessment": "Automated analysis unavailable. Review stats manually.",
-    "operational_intelligence": "N/A",
-    "registrar_risk_outlook": "N/A",
-    "key_risks": [
-      "AI Unavailable",
-      "Quota Exceeded"
-    ],
-    "action_items": [
-      "Check API Keys",
-      "Check Billing"
-    ]
-  },
-  {
-    "date": "2026-10-06",
-    "headline": "Full Manual Analysis Required",
-    "executive_summary": "AI Generation Failed after exhausting all models. Processed 348972 domains.",
-    "strategic_assessment": "Automated analysis unavailable. Review stats manually.",
-    "operational_intelligence": "N/A",
-    "registrar_risk_outlook": "N/A",
-    "key_risks": [
-      "AI Unavailable",
-      "Quota Exceeded"
-    ],
-    "action_items": [
-      "Check API Keys",
-      "Check Billing"
-    ]
-  },
-  {
-    "date": "2026-10-05",
-    "headline": "Full Manual Analysis Required",
-    "executive_summary": "AI Generation Failed after exhausting all models. Processed 348186 domains.",
-    "strategic_assessment": "Automated analysis unavailable. Review stats manually.",
-    "operational_intelligence": "N/A",
-    "registrar_risk_outlook": "N/A",
-    "key_risks": [
-      "AI Unavailable",
-      "Quota Exceeded"
-    ],
-    "action_items": [
-      "Check API Keys",
-      "Check Billing"
-    ]
-  },
-  {
-    "date": "2026-10-04",
-    "headline": "Full Manual Analysis Required",
-    "executive_summary": "AI Generation Failed after exhausting all models. Processed 347876 domains.",
-    "strategic_assessment": "Automated analysis unavailable. Review stats manually.",
-    "operational_intelligence": "N/A",
-    "registrar_risk_outlook": "N/A",
-    "key_risks": [
-      "AI Unavailable",
-      "Quota Exceeded"
-    ],
-    "action_items": [
-      "Check API Keys",
-      "Check Billing"
-    ]
-  },
-  {
-    "date": "2026-10-03",
-    "headline": "Full Manual Analysis Required",
-    "executive_summary": "AI Generation Failed after exhausting all models. Processed 347597 domains.",
-    "strategic_assessment": "Automated analysis unavailable. Review stats manually.",
-    "operational_intelligence": "N/A",
-    "registrar_risk_outlook": "N/A",
-    "key_risks": [
-      "AI Unavailable",
-      "Quota Exceeded"
-    ],
-    "action_items": [
-      "Check API Keys",
-      "Check Billing"
-    ]
+    "action_items": [],
+    "summary": "A review in December 2026 found that much of what this page reported was wrong. The same dataset has been recalculated. It covers 354,530 domains, of which 96,106 were live. Fingerprint matches fall from 22,516 to 7,068, and domains exported as malicious fall from 357,502 to 13. No new data has been collected since 16 October."
   },
   {
     "date": "2026-09-27",
@@ -5231,22 +5020,6 @@
         "confidence": "Medium",
         "recommendation": "Submit evidence package for TP-0084 (10 domains)"
       }
-    ]
-  },
-  {
-    "date": "2026-09-15",
-    "headline": "Full Manual Analysis Required",
-    "executive_summary": "AI Generation Failed after exhausting all models. Processed 337597 domains.",
-    "strategic_assessment": "Automated analysis unavailable. Review stats manually.",
-    "operational_intelligence": "N/A",
-    "registrar_risk_outlook": "N/A",
-    "key_risks": [
-      "AI Unavailable",
-      "Quota Exceeded"
-    ],
-    "action_items": [
-      "Check API Keys",
-      "Check Billing"
     ]
   },
   {
@@ -62887,17 +62660,5 @@
       "Prioritize patching and hardening of systems exposed on ports 80, 443, and 2082 to mitigate identified vulnerabilities."
     ],
     "model_used": "gemini-2.0-flash"
-  },
-  {
-    "date": "2026-02-04",
-    "headline": "Full Manual Analysis Required",
-    "summary": "AI Generation Failed. Processed 242875 domains.",
-    "key_risks": [
-      "AI Unavailable"
-    ],
-    "action_items": [
-      "Check API Keys",
-      "Check Logs"
-    ]
   }
 ]

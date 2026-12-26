@@ -221,7 +221,8 @@ class TestC2Rule:
 
     def test_index_of_root(self):
         result = classify_rules(_item(title="Index of /", status="200"))
-        _assert_classified(result, "C2", "Medium")
+        # An open directory listing is not evidence of a C2 panel.
+        _assert_classified(result, "Default", "Medium")
         assert "Index of /" in result["reason"]
 
     def test_index_of_root_case_sensitive(self):

@@ -1,4 +1,5 @@
 import csv
+import hashlib
 import json
 import logging
 import os
@@ -17,7 +18,7 @@ INPUT_FILE = 'data/enriched_candidates.csv'
 OUTPUT_FILE = 'data/pivot_discovery.csv'
 HISTORY_FILE = 'data/history_pivots.json'
 WHOXY_API_KEY = os.getenv("WHOXY_API_KEY")
-WHOXY_API_URL = "http://api.whoxy.com/"
+WHOXY_API_URL = "https://api.whoxy.com/"
 
 # QUOTA PROTECTION
 DAILY_LIMIT = 5  # Only 5 queries/day to save 500 credit quota
@@ -33,11 +34,22 @@ IGNORE_EMAILS = {
     "abuse@namecheap.com", "legal@namecheap.com"
 }
 
+def selector_id(email):
+    """Stable, non-reversible-by-reading label for an email selector.
+
+    data/ is committed to a public repository, so the address itself must not
+    be written there. The label still groups domains found via one address.
+    """
+    return "soa:" + hashlib.sha256(email.strip().lower().encode()).hexdigest()[:16]
+
+
 def load_history():
     if os.path.exists(HISTORY_FILE):
         try:
             with open(HISTORY_FILE, 'r') as f:
-                return set(json.load(f))
+                # Older files hold raw addresses; convert them on load.
+                return {e if e.startswith("soa:") else selector_id(e)
+                        for e in json.load(f)}
         except (json.JSONDecodeError, TypeError, OSError) as e:
             logger.warning("Failed to load history file %s: %s", HISTORY_FILE, e)
             return set()
@@ -45,7 +57,7 @@ def load_history():
 
 def save_history(history_set):
     with open(HISTORY_FILE, 'w') as f:
-        json.dump(list(history_set), f)
+        json.dump(sorted(history_set), f)
 
 def get_reverse_whois(email):
     """Query Whoxy for domains registered to this email."""
@@ -66,10 +78,10 @@ def get_reverse_whois(email):
             results = data.get('search_result', [])
             return [res.get('domain_name') for res in results if res.get('domain_name')]
         else:
-            print(f"[!] Error {response.status_code} querying {email}")
+            print(f"[!] Error {response.status_code} querying {selector_id(email)}")
             return []
     except Exception as e:
-        print(f"[!] Exception querying {email}: {e}")
+        print(f"[!] Exception querying {selector_id(email)}: {type(e).__name__}")
         return []
 
 def main():
@@ -113,21 +125,21 @@ def main():
             print("[*] Daily quota limit reached. Stopping.")
             break
             
-        if email in history:
+        if selector_id(email) in history:
             # Skip if we already pivoted on this email (save credits)
             continue
             
-        print(f"[{queries_made+1}/{DAILY_LIMIT}] Pivoting on: {email} (Seen {count} times in dataset)...")
+        print(f"[{queries_made+1}/{DAILY_LIMIT}] Pivoting on: {selector_id(email)} (Seen {count} times in dataset)...")
         
         domains = get_reverse_whois(email)
         queries_made += 1
-        history.add(email) # Mark as seen regardless of result to avoid infinite retry loops on empty results
+        history.add(selector_id(email)) # Mark as seen regardless of result to avoid infinite retry loops on empty results
         
         if domains:
             print(f"    + Found {len(domains)} NEW domains!")
             for domain in domains:
                 all_pivots.append({
-                    'pivot_selector': email,
+                    'pivot_selector': selector_id(email),
                     'pivot_type': 'soa_email',
                     'discovered_domain': domain,
                     'source': 'Whoxy'

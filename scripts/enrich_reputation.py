@@ -3,7 +3,7 @@
 enrich_reputation.py
 
 Adds reputation and age data to domains.
-1. Checks DNS RBLs (Spamhaus ZEN, etc.) - simple boolean "listed" check.
+1. Checks the Spamhaus Domain Block List (DBL).
 2. Queries RDAP for 'creation date' to determine domain age.
 
 Input: CSV with 'domain'
@@ -16,6 +16,7 @@ import logging
 import os
 import csv
 import sys
+import threading
 import dns.resolver
 import dns.exception
 import requests
@@ -24,75 +25,138 @@ import datetime
 from concurrent.futures import ThreadPoolExecutor
 from typing import Dict, List, Optional
 from tqdm import tqdm
+from shared.orgnames import looks_like_org
 from shared.sanitize import sanitize_csv_value
 from shared.rowutil import append_error
 
 logger = logging.getLogger(__name__)
 
-# Generic RBLs to check (careful with rate limits on public resolvers)
-RBLS = [
-    "zen.spamhaus.org",
-    "bl.spamcop.net" 
-]
+# Spamhaus Domain Block List. Real listings are answered from 127.0.1.0/24.
+# Anything else is NOT a listing: 127.255.255.252 is a malformed query,
+# 127.255.255.254 means "you asked through a public/open resolver" and
+# 127.255.255.255 means "too many queries". Counting those as hits marked every
+# domain in two of ten CI shards as listed (~71k false positives per run).
+# https://www.spamhaus.org/faqs/domain-blocklist/
+DBL_ZONE = "dbl.spamhaus.org"
+DBL_CODES = {
+    "127.0.1.2": "spam",
+    "127.0.1.4": "phish",
+    "127.0.1.5": "malware",
+    "127.0.1.6": "botnet_cc",
+    "127.0.1.102": "abused_legit_spam",
+    "127.0.1.103": "abused_redirector",
+    "127.0.1.104": "abused_legit_phish",
+    "127.0.1.105": "abused_legit_malware",
+    "127.0.1.106": "abused_legit_botnet_cc",
+}
 
 # OTX Setup
 OTX_API_KEY = os.environ.get("ALIENVAULT_OTX_API_KEY")
 OTX_BASE_URL = "https://otx.alienvault.com/api/v1/indicators/domain/{}/general"
-# Simple in-memory cache to avoid redundant hits in same run (though input shouldn't have dupes)
-OTX_CACHE = {} 
+OTX_MAX_CONSECUTIVE_429 = 20
+
+
+class SourceBreaker:
+    """Stops calling a source once it has clearly refused us for this run.
+
+    Continuing to send hundreds of thousands of requests to a service that is
+    rejecting them wastes the time budget and yields no data.
+    """
+
+    def __init__(self, name: str, threshold: int):
+        self.name = name
+        self.threshold = threshold
+        self._consecutive = 0
+        self._lock = threading.Lock()
+        self.open = False
+
+    def refused(self) -> None:
+        with self._lock:
+            self._consecutive += 1
+            if not self.open and self._consecutive >= self.threshold:
+                self.open = True
+                print(f"[!] {self.name} refused {self._consecutive} requests in a row; "
+                      "skipping it for the rest of this run.")
+
+    def ok(self) -> None:
+        with self._lock:
+            self._consecutive = 0
+
+
+OTX_BREAKER = SourceBreaker("AlienVault OTX", OTX_MAX_CONSECUTIVE_429)
+DBL_BREAKER = SourceBreaker("Spamhaus DBL", 5)
+
+
+class SourceUnavailable(Exception):
+    """The source did not answer the question, so the result is unknown."""
+
 
 def check_otx(domain: str) -> str:
-    """Queries AlienVault OTX for pulses."""
+    """Return an OTX pulse summary, or "" when there are no pulses.
+
+    Raises SourceUnavailable when OTX could not be asked, so that callers never
+    store a transport problem in a threat-data column.
+    """
     if not OTX_API_KEY:
         return ""
-        
-    url = OTX_BASE_URL.format(domain)
-    headers = {"X-OTX-API-KEY": OTX_API_KEY}
-    
+    if OTX_BREAKER.open:
+        raise SourceUnavailable("otx_skipped")
+
     try:
-        # Rate limit prevention (naive)
-        # OTX is 10k/hour = ~2.7/sec. 50 workers will HAMMER this.
-        # We need to rely on the requests failing or implement a global ratelimiter.
-        # For now, we swallow errors to avoid stopping the pipeline.
-        resp = requests.get(url, headers=headers, timeout=5)
-        
-        if resp.status_code == 200:
-            data = resp.json()
-            pulse_info = data.get("pulse_info", {})
-            count = pulse_info.get("count", 0)
-            if count > 0:
-                # Get Pulse names if possible?
-                pulses = pulse_info.get("pulses", [])
-                names = [p.get("name", "Unknown") for p in pulses[:3]] # Top 3
-                return f"OTX_Pulses:{count};" + ",".join(names)
-        elif resp.status_code == 429:
-            # Rate Limit
-            return "OTX_RateLimited"
-            
-    except requests.RequestException:
-        pass
-        
+        resp = requests.get(OTX_BASE_URL.format(domain),
+                            headers={"X-OTX-API-KEY": OTX_API_KEY}, timeout=5)
+    except requests.RequestException as exc:
+        raise SourceUnavailable("otx_unreachable") from exc
+
+    if resp.status_code == 429:
+        OTX_BREAKER.refused()
+        raise SourceUnavailable("otx_rate_limited")
+    if resp.status_code in (401, 403):  # missing or expired key, not "clean"
+        OTX_BREAKER.refused()
+        raise SourceUnavailable("otx_unauthorized")
+    OTX_BREAKER.ok()
+
+    if resp.status_code == 200:
+        pulse_info = resp.json().get("pulse_info", {})
+        count = pulse_info.get("count", 0)
+        if count > 0:
+            names = [p.get("name", "Unknown") for p in pulse_info.get("pulses", [])[:3]]
+            return f"OTX_Pulses:{count};" + ",".join(names)
     return ""
 
 
 def check_rbl(domain: str, resolver) -> List[str]:
-    """Returns list of RBLs the domain (or its IP) is listed in."""
-    hits = []
-    # 1. Domain Block List (DBL) check
+    """Return the DBL listings for *domain* as ``spamhaus_dbl:<reason>``.
+
+    Raises SourceUnavailable when Spamhaus answers with an error code instead of
+    a verdict, so "not checked" is never recorded as "listed" or as "clean".
+    """
+    if DBL_BREAKER.open:
+        raise SourceUnavailable("dbl_skipped")
     try:
-        q = f"{domain}.dbl.spamhaus.org"
-        resolver.resolve(q, 'A')
-        hits.append("spamhaus_dbl")
-    except (dns.resolver.NXDOMAIN, dns.resolver.NoAnswer, dns.resolver.NoNameservers,
-            dns.resolver.Timeout, dns.exception.DNSException):
-        pass
+        answers = resolver.resolve(f"{domain}.{DBL_ZONE}", "A")
+    except dns.resolver.NXDOMAIN:
+        DBL_BREAKER.ok()
+        return []
+    except dns.exception.DNSException as exc:
+        raise SourceUnavailable("dbl_unreachable") from exc
+
+    codes = [str(a) for a in answers]
+    hits = [f"spamhaus_dbl:{DBL_CODES.get(c, c.rsplit('.', 1)[-1])}"
+            for c in codes if c.startswith("127.0.1.") and c != "127.0.1.255"]
+    if not hits:
+        DBL_BREAKER.refused()
+        raise SourceUnavailable(f"dbl_error_{codes[0] if codes else 'empty'}")
+    DBL_BREAKER.ok()
     return hits
+
 
 def _extract_org_from_vcard(vcard_array) -> str:
     """Extract organization name from a jCard (RFC 7095) vcardArray.
 
-    Prefers the ``org`` property over ``fn`` since ``fn`` is often a
-    person's formatted name rather than the organisation.
+    ``fn`` is often a private person's formatted name. This value is published
+    and screened against sanctions lists, so ``fn`` is only used when the card
+    says it is an organisation or the name itself does.
 
     Args:
         vcard_array: The ``vcardArray`` value from an RDAP entity, e.g.
@@ -110,6 +174,7 @@ def _extract_org_from_vcard(vcard_array) -> str:
 
     org_val = ""
     fn_val = ""
+    kind_val = ""
     for prop in properties:
         if not isinstance(prop, list) or len(prop) < 4:
             continue
@@ -124,9 +189,16 @@ def _extract_org_from_vcard(vcard_array) -> str:
             org_val = value.strip()
         elif name == "fn":
             fn_val = value.strip()
+        elif name == "kind":
+            kind_val = value.strip().lower()
 
-    # Prefer org; fall back to fn
-    return org_val or fn_val
+    if org_val:
+        return org_val
+    if kind_val == "individual":
+        return ""
+    if kind_val == "org" or looks_like_org(fn_val):
+        return fn_val
+    return ""
 
 
 def _extract_registrant_org(data: dict) -> str:
@@ -285,8 +357,11 @@ def process_one(row: Dict) -> Dict:
         return row
 
     # RBL
-    hits = check_rbl(domain, resolver)
-    row["rbl_hits"] = ";".join(hits)
+    try:
+        row["rbl_hits"] = ";".join(check_rbl(domain, resolver))
+    except SourceUnavailable as exc:
+        row["rbl_hits"] = ""
+        append_error(row, f"reputation:{exc}")
 
     # RDAP
     # We might want to limit RDAP to only 'suspicious' ones to save API calls
@@ -297,7 +372,11 @@ def process_one(row: Dict) -> Dict:
     row["registrant_org"] = rdap.get("registrant_org", "")
 
     # OTX Check (if key exists)
-    otx_tags = check_otx(domain)
+    try:
+        otx_tags = check_otx(domain)
+    except SourceUnavailable as exc:
+        otx_tags = ""
+        append_error(row, f"reputation:{exc}")
     if otx_tags:
         row["otx_risk"] = sanitize_csv_value(otx_tags)
 
@@ -378,6 +457,11 @@ def main():
                     if "reputation:deadline_exceeded" in (r.get("error") or ""))
     print(f"[SUMMARY] input={len(rows)} output={len(results)} "
           f"enriched={len(results) - n_skipped} deadline_passthrough={n_skipped}")
+    for source in ("dbl", "otx"):
+        unknown = sum(1 for r in results
+                      if f"reputation:{source}_" in (r.get("error") or ""))
+        if unknown:
+            print(f"[WARNING] {source.upper()} gave no answer for {unknown}/{len(results)} domains")
     print(f"[*] Done. Saved to {args.output}")
 
 if __name__ == "__main__":

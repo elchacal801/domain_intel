@@ -5,6 +5,9 @@ import Section from '@/components/Section';
 import ConfidenceBadge from '@/components/ConfidenceBadge';
 import MarkdownText from '@/components/MarkdownText';
 
+/* Briefings before this date used figures that were later corrected. */
+const CORRECTED_FROM = '2026-12-25';
+
 /* ---- Priority tag styling ---- */
 function PriorityTag({ text }) {
     const lower = text.toLowerCase();
@@ -129,13 +132,22 @@ export default function BriefingView() {
     }
 
     const actions = (briefing.action_items || []).map(parseAction);
+    const uncorrected = !briefing.correction && briefing.date < CORRECTED_FROM;
 
     return (
         <div className="mx-auto max-w-4xl space-y-5 animate-fade-in">
             {/* Classification Banner */}
             <div className="briefing-classification">
-                UNCLASSIFIED // Domain Intelligence Briefing
+                Public // Domain Intelligence Briefing
             </div>
+
+            {uncorrected && (
+                <div role="note" className="rounded-lg border border-border-subtle px-4 py-3 text-xs leading-relaxed text-text-secondary" style={{ background: 'rgba(234, 179, 8, 0.08)' }}>
+                    <strong className="text-text-primary">Do not rely on this briefing.</strong>{' '}
+                    It was written by an AI model from figures later found to be wrong, including false
+                    blocklist hits and unrelated sanctions counts. It is kept as a record only.
+                </div>
+            )}
 
             {/* Header */}
             <div className="glass-card p-5">
@@ -299,7 +311,7 @@ export default function BriefingView() {
 
             {/* Classification Footer */}
             <div className="briefing-classification">
-                UNCLASSIFIED // END OF BRIEFING
+                Public // End of briefing
             </div>
         </div>
     );

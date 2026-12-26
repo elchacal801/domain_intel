@@ -13,7 +13,8 @@ import logging
 import sys
 from typing import Dict, List, Optional
 from dotenv import load_dotenv
-from shared.llm_client import LLMClient, load_model_chain
+from shared.llm_client import LLMClient, has_any_api_key, load_model_chain
+from shared.sanitize import sanitize_csv_value
 
 # Load environment variables
 load_dotenv()
@@ -234,27 +235,36 @@ def read_domains(filepath: str, limit: int = 0) -> List[str]:
         return domains[:limit]
     return domains
 
+class BatchFailed(RuntimeError):
+    """No model produced an answer for a batch."""
+
+
 def analyze_batch(domains: List[str]) -> List[Dict]:
     if not domains:
         return []
 
-    try:
-        domain_list_str = "\n".join(domains)
-        
-        parsed = llm.complete_json(
-            prompt=f"Analyze these domains:\n{domain_list_str}",
-            system=SYSTEM_PROMPT
-        )
-        
-        if parsed is None:
-            print("[!] All models failed for batch")
-            return []
-        
-        return parsed.get("matches", [])
-        
-    except Exception as e:
-        print(f"Error calling LLM: {e}")
-        return []
+    parsed = llm.complete_json(
+        prompt="Analyze these domains:\n" + "\n".join(domains),
+        system=SYSTEM_PROMPT
+    )
+    if not isinstance(parsed, dict):
+        raise BatchFailed("no model returned a usable answer")
+
+    # Keep only verdicts about domains that were actually asked about.
+    asked = {d.lower() for d in domains}
+    kept = []
+    for match in parsed.get("matches") or []:
+        if not isinstance(match, dict):
+            continue
+        domain = str(match.get("domain", "")).strip().lower()
+        if domain in asked and match.get("target"):
+            kept.append({
+                "domain": domain,
+                "target": sanitize_csv_value(str(match["target"])[:80]),
+                "reason": sanitize_csv_value(str(match.get("reason", ""))[:300]),
+                "confidence": str(match.get("confidence", ""))[:10],
+            })
+    return kept
 
 def save_matches(matches: List[Dict], filepath: str):
     file_exists = os.path.exists(filepath)
@@ -278,9 +288,8 @@ def main():
                         help="Re-analyze all domains (ignore previous results)")
     args = parser.parse_args()
 
-    # Using OpenAI Key
-    if not os.getenv("OPENAI_API_KEY"):
-        print("Error: OPENAI_API_KEY not found in .env")
+    if not has_any_api_key():
+        print("Error: set ANTHROPIC_API_KEY, GEMINI_API_KEY or OPENAI_API_KEY")
         sys.exit(1)
 
     print(f"Reading domains from {args.input}...")
@@ -331,15 +340,25 @@ def main():
 
     # Send remaining ambiguous domains to AI in batches
     num_batches = math.ceil(len(ai_domains) / args.batch_size) if ai_domains else 0
+    failed_batches = 0
 
     for i in tqdm(range(0, len(ai_domains), args.batch_size), desc="Analyzing Batches"):
         batch = ai_domains[i : i + args.batch_size]
-        matches = analyze_batch(batch)
+        try:
+            matches = analyze_batch(batch)
+        except Exception as e:
+            failed_batches += 1
+            print(f"Batch failed: {e}")
+            continue
         if matches:
             save_matches(matches, args.output)
             total_matches += len(matches)
 
     print(f"Done. Found {total_matches} potential typosquats. Saved to {args.output}")
+    if failed_batches:
+        print(f"[!] {failed_batches}/{num_batches} AI batches failed")
+        if failed_batches == num_batches:
+            sys.exit(1)
 
 if __name__ == "__main__":
     main()

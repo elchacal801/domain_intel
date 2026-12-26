@@ -67,7 +67,8 @@ OPTIONAL_FILES = {
     },
     "phishtank_matches": {
         "path": "data/phishtank_matches.csv",
-        "fields": ["phishtank_url", "urlhaus_threat", "phishtank_match"],
+        "fields": ["phishtank_url", "urlhaus_threat", "phishtank_match",
+                   "cert_pl_match", "community_reports"],
         "prefix": "phishtank_",
     },
     "virustotal_intelligence": {
@@ -214,6 +215,14 @@ def _safe_float(val, default=0.0):
         return default
 
 
+def _blocklist_hits(value):
+    """Return the blocklist listings recorded in an ``rbl_hits`` value."""
+    text = str(value or "").strip()
+    if not text or text == "0":
+        return []
+    return [h for h in text.split(";") if h.strip()]
+
+
 def compute_risk_score(domain_data):
     """
     Compute a composite risk score (0-100) from multiple signal axes.
@@ -247,13 +256,17 @@ def compute_risk_score(domain_data):
     os_score = _safe_float(domain_data.get("os_match_score", 0))
     signals["opensanctions"] = min(os_score, 100.0)
 
-    # 4. RBL hits (cap at 5 hits = 100%)
-    rbl = _safe_float(domain_data.get("rbl_hits", 0))
-    signals["rbl"] = min(rbl / 5.0 * 100.0, 100.0)
+    # 4. Blocklist listing. The column holds listing names
+    # ("spamhaus_dbl:phish"), so any listing scores fully; parsing it as a
+    # number scored every listed domain 0.
+    signals["rbl"] = 100.0 if _blocklist_hits(domain_data.get("rbl_hits", "")) else 0.0
 
-    # 5. PhishTank match (binary)
-    pt = domain_data.get("phishtank_match", domain_data.get("phishtank_phishtank_match", ""))
-    signals["phishtank"] = 100.0 if str(pt).strip().lower() in ("true", "1", "yes") else 0.0
+    # 5. PhishTank or CERT Polska listing (binary). Community lists are shown
+    # on the page but not scored.
+    listed = [domain_data.get(k, "") for k in ("phishtank_match", "phishtank_phishtank_match",
+                                               "phishtank_cert_pl_match")]
+    signals["phishtank"] = 100.0 if any(str(v).strip().lower() in ("true", "1", "yes")
+                                        for v in listed) else 0.0
 
     # 6. AI typosquat (binary — has a target)
     typo_target = domain_data.get("typosquat_target", "")
@@ -279,6 +292,11 @@ def compute_risk_score(domain_data):
         "young_domain": 0.10,
     }
     score = sum(signals[k] * weights[k] for k in weights)
+    # Averaging over absent signals rated a domain flagged by 12 antivirus
+    # engines "Low". Direct reports of abuse set a minimum.
+    reports = [signals["rbl"] > 0, signals["phishtank"] > 0, vt_count >= 3]
+    if any(reports):
+        score = max(score, 75 if vt_count >= 10 or sum(reports) >= 2 else 50)
     score = int(round(min(max(score, 0), 100)))
 
     if score >= 75:
@@ -837,6 +855,13 @@ def compute_clusters(domains, min_cluster_size=DEFAULT_MIN_CLUSTER_SIZE,
                 if pmx:
                     related_mx.add(pmx)
 
+            # An address serving a known mail provider's hostnames is that
+            # provider, even when its IP range is not in the config.
+            if si_config and not shared_match:
+                shared_match = next(
+                    (m for m in (match_shared_provider(mx.rstrip("."), "mx", si_config)
+                                 for mx in sorted(related_mx)) if m), None)
+
             # MX hostname uniqueness bonus: if not shared and all domains
             # share the same primary_mx, award +10
             uniqueness_bonus = 0
@@ -955,7 +980,7 @@ def _extract_tld(domain):
     return domain
 
 
-def compute_stats(domains, fp_matches, clusters):
+def compute_stats(domains, fp_matches, clusters, collected_at=None):
     """
     Compute summary statistics for the dashboard.
 
@@ -1001,7 +1026,7 @@ def compute_stats(domains, fp_matches, clusters):
         "unique_fingerprints": len(all_fp_ids),
         "tld_distribution": dict(tld_counter.most_common(20)),
         "top_fingerprints": dict(fp_counter.most_common(10)),
-        "last_updated": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "last_updated": collected_at or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
     }
     stats["cluster_confidence_distribution"] = confidence_dist
     stats["shared_infra_clusters"] = shared_count
@@ -1041,7 +1066,7 @@ def _shard_key(domain):
 
 def build_outputs(probed_path, fingerprints_path, output_dir,
                   min_cluster_size=DEFAULT_MIN_CLUSTER_SIZE,
-                  optional_files=None):
+                  optional_files=None, collected_at=None):
     """
     Main orchestrator: load data, compute derived structures, write JSON files.
 
@@ -1122,7 +1147,7 @@ def build_outputs(probed_path, fingerprints_path, output_dir,
                 "web_shared": bool(a_shared),
             }
 
-    stats = compute_stats(domains, fp_matches, clusters)
+    stats = compute_stats(domains, fp_matches, clusters, collected_at)
 
     # Build infrastructure pivot index
     infra_index = build_infra_index(domains, fp_matches)
@@ -1219,6 +1244,10 @@ def main():
         help="Output directory for JSON files (default: %(default)s)"
     )
     parser.add_argument(
+        "--collected-at", default=None,
+        help="When the data was collected, as an ISO timestamp (default: now)"
+    )
+    parser.add_argument(
         "--min-cluster-size", type=int, default=DEFAULT_MIN_CLUSTER_SIZE,
         help="Minimum domains to form a cluster (default: %(default)s)"
     )
@@ -1250,6 +1279,7 @@ def main():
         output_dir=args.output_dir,
         min_cluster_size=args.min_cluster_size,
         optional_files=opt_files,
+        collected_at=args.collected_at,
     )
 
 

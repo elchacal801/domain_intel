@@ -43,11 +43,12 @@ class TestParseOpenSanctionsCsv:
         names = [e["name"] for e in entries]
         # Primary names
         assert "apple inc." in names
-        assert "vladimir putin" in names
+        # People are never loaded: a registrant name must not be matched to them
+        assert "vladimir putin" not in names
+        assert "v. putin" not in names
         # Aliases expanded
         assert "apple computer" in names
         assert "apple incorporated" in names
-        assert "v. putin" in names
 
     def test_preserves_metadata(self):
         """Each entry should carry entity_id, entity_type, dataset."""
@@ -75,7 +76,7 @@ class TestFuzzyMatchOrg:
     def test_close_match_above_threshold(self):
         """A close-enough name should match above threshold."""
         entries = parse_opensanctions_csv(io.StringIO(SAMPLE_CSV))
-        result = fuzzy_match_org("Acme Holdings", entries)
+        result = fuzzy_match_org("Acme Holdings Ltd.", entries)
         assert result is not None
         assert int(result["os_match_score"]) >= MATCH_THRESHOLD
 

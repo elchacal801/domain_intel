@@ -121,9 +121,9 @@ class TestCheckRegistrantMismatch:
     def test_mismatching_registrant(self):
         assert check_registrant_mismatch("Evil Corp LLC", "amazon.com") is True
 
-    def test_empty_defaults_true(self):
-        # Empty registrant_org is suspicious -> mismatch=True
-        assert check_registrant_mismatch("", "amazon.com") is True
+    def test_unknown_registrant_is_not_a_mismatch(self):
+        # RDAP redacts most registrants; "unknown" is not evidence.
+        assert check_registrant_mismatch("", "amazon.com") is False
 
     def test_case_insensitive(self):
         assert check_registrant_mismatch("AMAZON TECHNOLOGIES INC.", "amazon.com") is False
@@ -255,12 +255,12 @@ class TestEndToEnd:
         assert arnazon["registrant_mismatch"] == "True"
         assert arnazon["ssl_present"] == "True"
 
-        # gooogle.com — matched, no redirect, empty registrant (mismatch=True), SSL present
+        # gooogle.com — matched, no redirect, unknown registrant (no mismatch), SSL present
         gooogle = rows[1]
         assert gooogle["dnstwist_match"] == "True"
         assert gooogle["dnstwist_fuzzer"] == "addition"
         assert gooogle["redirects_to_brand"] == "False"
-        assert gooogle["registrant_mismatch"] == "True"
+        assert gooogle["registrant_mismatch"] == "False"
         assert gooogle["ssl_present"] == "True"
 
         # clean-domain.org — not matched

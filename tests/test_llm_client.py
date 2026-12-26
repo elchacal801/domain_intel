@@ -485,21 +485,21 @@ class TestLoadModelChain:
         chain = load_model_chain("briefing")
         assert isinstance(chain, list)
         assert len(chain) > 0
-        assert "anthropic/claude-sonnet-4-5-20250929" == chain[0]
+        assert "anthropic/claude-sonnet-5-6" == chain[0]
 
     def test_classification_returns_haiku_chain(self):
         """load_model_chain('classification') should return the Haiku chain from config."""
         chain = load_model_chain("classification")
         assert isinstance(chain, list)
         assert len(chain) > 0
-        assert "anthropic/claude-haiku-4-5-20251001" == chain[0]
+        assert "anthropic/claude-haiku-5-5" == chain[0]
 
     def test_typosquat_returns_haiku_chain(self):
         """load_model_chain('typosquat') should return the Haiku chain from config."""
         chain = load_model_chain("typosquat")
         assert isinstance(chain, list)
         assert len(chain) > 0
-        assert "anthropic/claude-haiku-4-5-20251001" == chain[0]
+        assert "anthropic/claude-haiku-5-5" == chain[0]
 
     def test_nonexistent_task_falls_back_to_default(self):
         """load_model_chain('nonexistent') should fall back to DEFAULT_MODEL_CHAIN."""
@@ -530,3 +530,79 @@ class TestLoadModelChain:
         """When config returns an empty list, fall back to DEFAULT_MODEL_CHAIN."""
         chain = load_model_chain("briefing")
         assert chain == DEFAULT_MODEL_CHAIN
+
+
+# ---------------------------------------------------------------------------
+# Request shape and failure handling
+# ---------------------------------------------------------------------------
+
+class TestRequestParams:
+    """Each provider must only be sent parameters it accepts."""
+
+    @patch("shared.llm_client.completion")
+    def test_claude_gets_no_temperature_or_response_format(self, mock_completion, tmp_path):
+        """Current Claude models answer 400 to both."""
+        mock_completion.return_value = _make_litellm_response("{}")
+        _make_client(tmp_path, models=["anthropic/claude-haiku-5-5"]).complete("q", json_mode=True)
+        kwargs = mock_completion.call_args.kwargs
+        assert "temperature" not in kwargs
+        assert "response_format" not in kwargs
+        assert kwargs["max_tokens"] > 0
+
+    @patch("shared.llm_client.completion")
+    def test_gemini_keeps_json_mode(self, mock_completion, tmp_path):
+        mock_completion.return_value = _make_litellm_response("{}")
+        _make_client(tmp_path, models=["gemini/gemini-flash-latest"]).complete("q", json_mode=True)
+        kwargs = mock_completion.call_args.kwargs
+        assert kwargs["response_format"] == {"type": "json_object"}
+        assert kwargs["temperature"] == 0.3
+
+    def test_real_litellm_accepts_the_claude_request(self, tmp_path):
+        """Guards the pinned litellm: it raises before sending bad parameters."""
+        import litellm
+        client = _make_client(tmp_path)
+        for task in ("briefing", "classification", "typosquat"):
+            model = load_model_chain(task)[0]
+            params = client._request_params(model, [{"role": "user", "content": "q"}], True, 0.3)
+            reply = litellm.completion(model=model, mock_response="{}", **params)
+            assert reply.choices[0].message.content == "{}"
+
+
+class TestFailureHandling:
+    @patch("shared.llm_client.completion")
+    def test_bad_key_is_not_retried_for_every_prompt(self, mock_completion, tmp_path):
+        AuthenticationError = type("AuthenticationError", (Exception,), {})
+
+        def reply(model, **kwargs):
+            if model == "bad":
+                raise AuthenticationError("invalid x-api-key")
+            return _make_litellm_response("ok")
+
+        mock_completion.side_effect = reply
+        client = _make_client(tmp_path, models=["bad", "good"])
+        assert client.complete("one") == "ok"
+        assert client.complete("two") == "ok"
+        assert [c.kwargs["model"] for c in mock_completion.call_args_list].count("bad") == 1
+
+    @patch("shared.llm_client.completion")
+    def test_transient_error_is_retried_next_time(self, mock_completion, tmp_path):
+        mock_completion.side_effect = [RuntimeError("503"), _make_litellm_response("ok")]
+        client = _make_client(tmp_path, models=["only"])
+        assert client.complete("one") is None
+        assert client.complete("one") == "ok"
+
+    @pytest.mark.parametrize("content,finish", [("", "stop"), (None, "stop"),
+                                                ("{\"a\":", "length"), ("no", "refusal")])
+    @patch("shared.llm_client.completion")
+    def test_unusable_reply_falls_through_and_is_not_cached(self, mock_completion, content,
+                                                           finish, tmp_path):
+        bad = _make_litellm_response(content)
+        bad.choices[0].finish_reason = finish
+        mock_completion.side_effect = [bad, _make_litellm_response("good")]
+        client = _make_client(tmp_path, models=["a", "b"])
+        assert client.complete("q") == "good"
+        assert client.complete("q") == "good"  # cached answer is the good one
+        assert mock_completion.call_count == 2
+
+    def test_json_with_a_sentence_around_it(self):
+        assert LLMClient._parse_json_response('Here you go: {"a": 1} Done.') == {"a": 1}

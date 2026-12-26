@@ -3,12 +3,18 @@ name: "GoDaddy Bulk Registration Pattern"
 description: >
   Domains registered through GoDaddy with bulk registration indicators,
   pattern associated with mass domain registration for fraud campaigns.
-version: 1
+version: 2
 
 indicators:
   - field: registrar
     match_type: contains
     value: "GoDaddy"
+    required: true
+  # GoDaddy is the largest registrar, so using it means nothing by itself
+  # (12,963 domains here). Requires the "bulk" tag, which no script sets yet.
+  - field: risk_tags
+    match_type: contains
+    value: "bulk"
     required: true
 
 confidence_base: 55

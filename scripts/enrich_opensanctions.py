@@ -25,6 +25,7 @@ from Levenshtein import ratio as levenshtein_ratio
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__)))
 from shodan_utils import ShodanCache
+from shared.orgnames import is_screenable_org
 from shared.retry import retry
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
@@ -38,7 +39,7 @@ DEFAULT_OUTPUT = "data/dea_domains_probed.csv"
 CACHE_DB_PATH = "data/.opensanctions_cache/cache.db"
 DATASET_TTL_DAYS = 1   # re-download dataset every 24 hours
 CACHE_TTL_DAYS = 1     # per-org match cache TTL matches dataset TTL
-MATCH_THRESHOLD = 70   # minimum Levenshtein score (0-100) to count as a match
+MATCH_THRESHOLD = 90   # minimum Levenshtein score (0-100); 70 matched unrelated names
 
 OS_COLUMNS = ["os_match_score", "os_entity_type", "os_dataset", "os_entity_id"]
 
@@ -82,7 +83,9 @@ def parse_opensanctions_csv(file_obj) -> List[Dict[str, str]]:
         aliases_raw = row.get("aliases", "")
         dataset = row.get("dataset", "")
 
-        if not name:
+        # Domains are screened by organisation. Matching registrant names to
+        # listed people would publish accusations about private individuals.
+        if not name or entity_type == "Person":
             continue
 
         # Primary name
@@ -232,7 +235,7 @@ def build_org_lookup(
     unique_orgs = set()
     for row in rows:
         org = get_org_name(row)
-        if org:
+        if is_screenable_org(org):
             unique_orgs.add(org)
 
     org_list = sorted(unique_orgs)
@@ -266,8 +269,7 @@ def build_org_lookup(
             cache.set(cache_key, match_data)
 
         if result:
-            logger.info("  MATCH: '%s' -> %s (score=%s, %s)",
-                        org[:50], result["os_entity_id"],
+            logger.info("  MATCH: %s (score=%s, %s)", result["os_entity_id"],
                         result["os_match_score"], result["os_dataset"])
 
     return lookup

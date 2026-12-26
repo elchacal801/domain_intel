@@ -103,7 +103,7 @@ export default function DomainCompare() {
         {
             title: 'Risk & Intelligence', icon: <AlertTriangle className="h-3.5 w-3.5" style={{ color: 'var(--text-muted)' }} />,
             fields: [
-                ['AI Category', 'ai_category'], ['AI Confidence', 'ai_confidence'],
+                ['AI guess (unverified)', 'ai_category'], ['AI Confidence', 'ai_confidence'],
                 ['Typosquat Target', 'typosquat_target'], ['Similarity Score', 'similarity_score'],
                 ['VT Malicious', 'vt_malicious_count'], ['VT Last Analysis', 'vt_last_analysis'],
                 ['PhishTank Match', 'phishtank_match'], ['RBL Hits', 'rbl_hits'],

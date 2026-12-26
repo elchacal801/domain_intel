@@ -1,9 +1,12 @@
-dnspython>=2.6.1
-tqdm>=4.67.3
+dnspython>=2.8.0
+tqdm>=4.70.0
 requests>=2.20.0
-PySocks>=1.7.0
-aiohttp>=3.13.5
-litellm<=1.83.7
+PySocks>=1.7.1
+aiohttp>=3.14.3
+# Exact pin on purpose. Releases 1.82.7 and 1.82.8 (2026-03-24) stole credentials,
+# and this process holds every API key. Move it only to a release that has been
+# out for a few weeks and has no advisory at https://osv.dev.
+litellm==1.110.4
 python-dotenv
 playwright
 imagehash

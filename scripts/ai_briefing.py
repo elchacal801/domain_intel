@@ -20,7 +20,6 @@ from datetime import datetime
 from collections import Counter
 from dotenv import load_dotenv
 from shared.llm_client import LLMClient, load_model_chain
-from shared.flame_client import get_regulatory_alerts
 
 # Load environment variables
 load_dotenv()
@@ -43,38 +42,46 @@ RISK_FILE = "data/risk_counts.csv"
 HISTORY_FILE = "docs/history.json"
 
 SYSTEM_PROMPT = """
-You are a Lead Strategic Threat Analyst for a Global Fortune 10 Financial Institution.
-Your audience consists of the CISO, Heads of Fraud, and the Global Threat Intelligence Council.
+You are a threat intelligence analyst writing for security and fraud teams who will act on
+what you say. The briefing is published on a public web page.
 
 **Objective:**
-Produce a high-fidelity, strategic daily intelligence briefing derived from the provided domain telemetry.
-Do not just list stats; analyze implications, assess confidence, and predict near-term threat landscape shifts.
-Integrate ALL provided data sources — domain intelligence, infrastructure exposure (OpenClaw/Shodan),
-campaign tracking, risk signal analysis, and historical trends — into a cohesive assessment.
+Summarise what the provided figures show today, and what they do not show.
+
+**Evidence rules (these outrank everything below):**
+- Use only the figures provided. Copy numbers exactly and never add outside facts.
+- The figures are counts from separate sources. Two counts appearing together is not a
+  relationship. Do not say that groups, campaigns, registrars or networks are linked,
+  coordinated or targeting anyone unless a figure states it directly.
+- Call classifier output "unverified". Never call a domain, network, registrar or
+  organisation malicious, criminal, bulletproof or sanctioned on the basis of a count.
+- A missing mail record, a parked page or a drop in live domains has ordinary explanations.
+  Do not infer attacker intent from them.
+- Recommend checking or monitoring. Do not recommend blocking unless a figure is labelled
+  as confirmed by a threat feed.
+- A quiet day is a normal result: say so in one or two sentences and leave fields short.
 
 **Tone & Style Guidelines:**
-- **Authoritative & Nuanced:** Use precise intelligence language.
+- **Plain and precise:** Short sentences, no jargon where a common word works.
 - **Probabilistic Assessments:** Use ICD-203 standard probability language (e.g., "Highly Likely", "Roughly Even Chance", "Unlikely") where appropriate.
-- **Strategic Focus:** Connect low-level signals (new domains, typosquats) to high-level risks (Brand Erosion, Fraud Campaigns, Credential Harvesting).
 - **No Hyperbole:** Avoid sensationalism. If the data is quiet, state that the threat level is stable.
-- **Cross-Domain Correlation:** Look for overlap between domain typosquats, campaign IPs, and exposed infrastructure.
 - **Formatting:** NEVER use em-dashes (\u2014) or en-dashes (\u2013). Use regular hyphens (-) or commas instead. NEVER use smart/curly quotes; use straight quotes only.
 - **Markdown:** Use markdown formatting (bold, bullet lists, headers) within text fields for readability.
 
 **Required Briefing Structure (JSON):**
 1. **Executive Summary:** A dense 3-4 sentence synthesis of the day's most critical findings across all intelligence domains.
-2. **Strategic Assessment:** High-level analysis of the threat landscape. Are we seeing a coordinated campaign or sporadic noise? What is the trendline? Include growth rate analysis.
+2. **Strategic Assessment:** High-level analysis of the threat landscape. What changed since the previous day, and is it large enough to matter?
 3. **Operational Intelligence:** Specific technical observations (e.g., "Shift in TLD usage to .cfd", "Spike in Nginx servers on compromised hosts"). Include infrastructure exposure findings.
 4. **Campaign & Investigation Highlights:** Summary of active campaign tracking, OpenClaw shadow AI exposure, and any notable investigation leads. If no active campaigns, note the absence and recommend targets.
-5. **Risk Signal Analysis:** Breakdown of detected risk signals (phishing indicators, parking domains, shell domains). What do the risk signal proportions tell us about attacker intent?
-6. **Registrar Risk Outlook:** Specific assessment of the "High Risk" registrars and their current contribution to the threat surface.
+5. **Risk Signal Analysis:** Breakdown of detected risk signals (phishing indicators, parking domains, shell domains). State what each signal means and its ordinary explanations.
+6. **Registrar Risk Outlook:** Counts for the watchlist registrars, compared with the size of the dataset.
 7. **Key Risks & Implications:** Bullet points linking technical findings to business impact.
 8. **Recommended Actions:** Strategic AND tactical recommendations, prioritized by impact.
 
 **Return JSON format:**
 {
     "date": "YYYY-MM-DD",
-    "headline": "Professional, Impact-Focused Headline",
+    "headline": "Factual headline stating the main change since the previous day",
     "executive_summary": "Text...",
     "strategic_assessment": "Text...",
     "operational_intelligence": "Text...",
@@ -363,29 +370,17 @@ def get_evidence_candidates(stats):
     for tp_id, domains in tp_domains.items():
         domain_count = len(domains)
         if domain_count >= 10:
-            confidence = "High" if domain_count >= 50 else "Medium"
             candidates.append({
                 "tp_id": tp_id,
                 "domain_count": domain_count,
                 "sample_domains": sorted(domains, key=len)[:5],
-                "confidence": confidence,
-                "recommendation": f"Submit evidence package for {tp_id} ({domain_count} domains)",
+                # A large count of unverified labels is not high confidence.
+                "confidence": "Unreviewed",
+                "recommendation": f"Review the {domain_count} domains labelled {tp_id}",
             })
 
     candidates.sort(key=lambda x: x["domain_count"], reverse=True)
     return candidates
-
-def _mock_failure_briefing(stats):
-    return {
-        "date": datetime.now().strftime('%Y-%m-%d'),
-        "headline": "Full Manual Analysis Required",
-        "executive_summary": f"AI Generation Failed after exhausting all models. Processed {stats['total_domains']} domains.",
-        "strategic_assessment": "Automated analysis unavailable. Review stats manually.",
-        "operational_intelligence": "N/A",
-        "registrar_risk_outlook": "N/A",
-        "key_risks": ["AI Unavailable", "Quota Exceeded"],
-        "action_items": ["Check API Keys", "Check Billing"]
-    }
 
 def generate_briefing(stats):
     # Construct the data prompt
@@ -427,37 +422,9 @@ def generate_briefing(stats):
                            f"[samples: {samples}]")
         evidence_str = "\n".join(ev_lines)
 
-    # Regulatory Pulse
-    reg_alerts = get_regulatory_alerts()
-    reg_str = "No regulatory data available"
-    if reg_alerts:
-        by_severity = {"high": 0, "medium": 0, "low": 0}
-        by_source = {}
-        tp_alert_counts = {}
-        for ra in reg_alerts:
-            sev = ra.get("severity", "medium")
-            by_severity[sev] = by_severity.get(sev, 0) + 1
-            src = ra.get("source", "unknown")
-            by_source[src] = by_source.get(src, 0) + 1
-            for tp_id in ra.get("mapped_tp_ids", []):
-                if tp_id not in tp_alert_counts:
-                    tp_alert_counts[tp_id] = {"total": 0, "high": 0}
-                tp_alert_counts[tp_id]["total"] += 1
-                if sev == "high":
-                    tp_alert_counts[tp_id]["high"] += 1
-
-        source_parts = ", ".join([f"{s.upper()} ({c})" for s, c in sorted(by_source.items(), key=lambda x: x[1], reverse=True)])
-        tp_parts = "\n".join([
-            f"    - {tp}: {counts['total']} alerts ({counts['high']} high severity)"
-            for tp, counts in sorted(tp_alert_counts.items(), key=lambda x: x[1]['total'], reverse=True)[:10]
-        ])
-
-        reg_str = (
-            f"Active Regulatory Alerts: {len(reg_alerts)} total "
-            f"({by_severity.get('high', 0)} high, {by_severity.get('medium', 0)} medium, {by_severity.get('low', 0)} low)\n"
-            f"    By Source: {source_parts}\n"
-            f"    TP-Linked Alerts:\n{tp_parts}"
-        )
+    # FLAME's regulatory alerts are deliberately not included. They are a general
+    # list of sanctions notices with no link to these domains, and asking the model
+    # to relate the two produced "18,707 OFAC-linked domain vectors" on 2026-09-27.
 
     data_summary = f"""
     Date: {datetime.now().strftime('%Y-%m-%d')}
@@ -469,10 +436,10 @@ def generate_briefing(stats):
     Live Domains: {stats['trend_live_curr']:,} ({live_dir}{live_delta:,} from previous day)
     
     [Threat Detection]
-    Confirmed Typosquats: {len(stats["typosquats"])}
+    Suspected typosquats (from the name alone, unverified): {len(stats["typosquats"])}
     Top Impersonated Brands: {target_str}
-    Phishing Sites Identified: {stats["phishing_count"]}
-    Suspected C2 Panels: {stats["c2_count"]}
+    Pages the metadata classifier labelled phishing (unverified): {stats["phishing_count"]}
+    Pages the metadata classifier labelled C2 (unverified, weak evidence): {stats["c2_count"]}
     
     [FLAME Threat Path Distribution]
 {flame_tp_str}
@@ -480,14 +447,11 @@ def generate_briefing(stats):
     [FLAME Evidence Candidates]
 {evidence_str}
 
-    [Regulatory Pulse]
-{reg_str}
-
     [Risk Signal Breakdown]
 {risk_str}
     
     [Infrastructure Intelligence]
-    Malicious ASNs Active: {stats["malicious_asn_count"]}
+    Networks on third-party abuse lists (not observed activity): {stats["malicious_asn_count"]}
     Tor Exit Nodes Mapped: {stats["tor_exit_count"]}
     Shodan Findings: {stats["shodan_vulns"]} vulnerabilities detected. Top Ports: {stats["shodan_ports"]}
     Infrastructure Pivots: {stats["pivot_count"]} new domains discovered via Whois pivoting.
@@ -502,7 +466,7 @@ def generate_briefing(stats):
     Risk Level Breakdown: {oc_risk_str}
 
     [Registrar Concentration Risk]
-    Top Registrars for Confirmed Typosquats: {stats["top_typosquat_registrars"]}
+    Top registrars for suspected typosquats: {stats["top_typosquat_registrars"]}
     
     *High Risk Registrar Presence (Watchlist)*:
     - Nicenic: {stats["high_risk_registrars"].get("Nicenic", 0)} domains
@@ -513,13 +477,8 @@ def generate_briefing(stats):
     IMPORTANT: The AI analysis was performed on a SAMPLE of the total data. 
     Do NOT claim that "no malicious activity was detected" for the entire dataset if the sample was clean.
     State clearly that findings are based on the analyzed sample.
-    Cross-reference all intelligence domains: correlate typosquat registrars with campaign IPs, 
-    OpenClaw exposure with infrastructure pivots, and risk signals with Shodan findings.
     If FLAME Threat Path data is present, reference the threat path titles and IDs in your narrative.
-    If FLAME Evidence Candidates are listed, include an "Evidence Pipeline" section recommending
-    which clusters should be submitted as operational evidence to the FLAME framework.
-    If Regulatory Pulse data is present, include a "Regulatory Landscape" section assessing
-    how regulatory enforcement trends align with observed threat activity in the domain telemetry.
+    If FLAME Evidence Candidates are listed, name the clusters that most need a person to review them.
     """
     
     print("Generating briefing with data:")
@@ -533,7 +492,7 @@ def generate_briefing(stats):
     
     if briefing is None:
         print("[!] All AI models failed.")
-        return _mock_failure_briefing(stats)
+        return None
     
     # Ensure date matches today just in case LLM hallucinations
     briefing["date"] = datetime.now().strftime('%Y-%m-%d')
@@ -602,6 +561,11 @@ def main():
 
     stats = get_stats()
     briefing = generate_briefing(stats)
+    if briefing is None:
+        # Keep the last real briefing on the site. Publishing a placeholder hid
+        # two weeks of failures behind a page that looked freshly updated.
+        print("::error::No AI model produced a briefing; the previous one was kept.")
+        sys.exit(1)
     save_briefing(briefing)
 
 if __name__ == "__main__":
